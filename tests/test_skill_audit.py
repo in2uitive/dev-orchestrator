@@ -20,6 +20,7 @@ SCRIPT_PATHS = {
     "spec_gate.py": SKILLS_DIR / "build-feature" / "scripts" / "spec_gate.py",
     "slice_guard.py": SKILLS_DIR / "build-feature" / "scripts" / "slice_guard.py",
     "verify_gate.py": SKILLS_DIR / "build-feature" / "scripts" / "verify_gate.py",
+    "audit_brief.py": SKILLS_DIR / "build-feature" / "scripts" / "audit_brief.py",
     "release_gate.py": SKILLS_DIR / "build-feature" / "scripts" / "release_gate.py",
 }
 

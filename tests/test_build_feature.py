@@ -666,5 +666,99 @@ class TestVerifyAndReleaseGates(unittest.TestCase):
             self.assertTrue(json.loads(rel_ok.stdout)["rollback_plan_verified"])
 
 
+class TestAuditBrief(unittest.TestCase):
+    def _write_brief_fixtures(self, base: Path, *, tier: str = "small") -> dict[str, Path]:
+        repo = base / "repo"
+        (repo / "src" / "auth").mkdir(parents=True)
+        for rel, count in (
+            ("src/findings_target.py", 10),
+            ("src/complex_target.py", 15),
+            ("src/auth/tokens.py", 12),
+            ("src/big_module.py", 80),
+            ("src/small_module.py", 5),
+        ):
+            (repo / rel).write_text("x = 1\n" * count, encoding="utf-8")
+
+        spec = _sample_spec(tier=tier)
+        if tier == "small":
+            spec["acceptance_criteria"] = spec["acceptance_criteria"][:1]
+            spec["slices"] = [{**spec["slices"][0], "ac_ids": ["AC-1"]}]
+
+        files = {k: base / f"{k}.json" for k in ("spec", "sg", "ver", "rev")}
+        files["spec"].write_text(json.dumps(spec), encoding="utf-8")
+        files["sg"].write_text(json.dumps({
+            "schema_version": "1.0", "slug": spec["slug"], "slice_id": "SLICE-1", "passed": True,
+            "changed_files": ["src/small_module.py", "src/big_module.py", "src/auth/tokens.py", "src/complex_target.py", "src/findings_target.py"],
+            "total_diff_lines": 122, "limits": {"max_diff_lines": 200, "max_files": 5, "strict_complexity": False},
+            "hard_violations": [],
+            "soft_warnings": [{"type": "nesting_depth", "file": "src/complex_target.py", "symbol": "deep_fn", "line": 7, "value": 6, "limit": 4, "detail": "Function `deep_fn` reaches nesting depth 6 (limit 4)."}],
+        }), encoding="utf-8")
+        files["ver"].write_text(json.dumps({
+            "schema_version": "1.0", "slug": spec["slug"], "slice_id": "SLICE-1", "all_passed": True,
+            "results": [{"ac_id": "AC-1", "statement": spec["acceptance_criteria"][0]["statement"], "verification_type": "command", "status": "PASS", "detail": "Command exited 0 and matched /OK/"}],
+        }), encoding="utf-8")
+        files["rev"].write_text(json.dumps({
+            "schema_version": "1.0", "author_mode": "self", "counts": {"blocking": 0, "suggestion": 1, "nit": 0},
+            "findings": [{"id": "EDGE-01", "severity": "suggestion", "confidence": 0.9, "file": "src/findings_target.py", "line_range": [3, 5], "title": "Guard empty input", "skills": ["edge-case-and-invariant-review"]}],
+        }), encoding="utf-8")
+        return {"repo": repo, **files}
+
+    def _run_brief(self, fx: dict[str, Path], *extra: str) -> subprocess.CompletedProcess[str]:
+        cmd = [
+            sys.executable, str(BUILD_SCRIPTS / "audit_brief.py"),
+            "--spec", str(fx["spec"]), "--slice", "SLICE-1",
+            "--slice-guard", str(fx["sg"]), "--verification", str(fx["ver"]),
+            "--repo", str(fx["repo"]), *extra,
+        ]
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+    def test_audit_brief_gate_strip_proof_and_attention_map(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fx = self._write_brief_fixtures(Path(tmpdir), tier="small")
+            md_proc = self._run_brief(fx, "--review", str(fx["rev"]))
+            self.assertEqual(md_proc.returncode, 0, md_proc.stderr)
+            md = md_proc.stdout
+            self.assertIn("**Gates:**", md)
+            self.assertIn("Behavioral Proof", md)
+            self.assertIn("| `AC-1` |", md)
+            self.assertIn("Attention Map", md)
+            self.assertLess(md.index("src/findings_target.py"), md.index("src/complex_target.py"))
+            self.assertLess(md.index("src/complex_target.py"), md.index("src/auth/tokens.py"))
+            self.assertNotIn("src/big_module.py", md)
+
+            js_proc = self._run_brief(fx, "--review", str(fx["rev"]), "--max-attention", "4", "--format", "json")
+            self.assertEqual(js_proc.returncode, 0, js_proc.stderr)
+            files = [item["file"] for item in json.loads(js_proc.stdout)["attention_map"]]
+            self.assertEqual(
+                files,
+                ["src/findings_target.py", "src/complex_target.py", "src/auth/tokens.py", "src/big_module.py"],
+            )
+
+    def test_audit_brief_notes_required_on_standard_optional_on_small(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            small_proc = self._run_brief(self._write_brief_fixtures(base / "small", tier="small"))
+            self.assertEqual(small_proc.returncode, 0, small_proc.stderr)
+
+            std_fx = self._write_brief_fixtures(base / "std", tier="standard")
+            self.assertEqual(self._run_brief(std_fx).returncode, 2)
+
+            bad_notes = base / "bad_notes.json"
+            bad_notes.write_text(json.dumps({"assumptions": "Single writer", "mental_model": "Linear pipeline", "key_invariant": "   "}), encoding="utf-8")
+            self.assertEqual(self._run_brief(std_fx, "--notes", str(bad_notes)).returncode, 2)
+
+            good_notes = base / "good_notes.json"
+            good_notes.write_text(json.dumps({
+                "assumptions": "All JSON reports come from deterministic gates.",
+                "mental_model": "Combine 4 gate outputs into 1 screen.",
+                "key_invariant": "Attention Map order is strictly deterministic.",
+            }), encoding="utf-8")
+            ok = self._run_brief(std_fx, "--notes", str(good_notes))
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertIn("Mental-Model Notes", ok.stdout)
+            self.assertIn("Combine 4 gate outputs into 1 screen.", ok.stdout)
+            self.assertIn("Attention Map order is strictly deterministic.", ok.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

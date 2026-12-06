@@ -22,7 +22,7 @@ hooks/pre_pr_gate.py                           Layer 0 deterministic pre-PR hard
 skills/
   ├── build-feature/                           Meta-System #2: Solo-developer feature loop
   │   ├── SKILL.md
-  │   └── scripts/ (spec_gate.py, slice_guard.py, verify_gate.py, release_gate.py)
+  │   └── scripts/ (spec_gate.py, slice_guard.py, verify_gate.py, audit_brief.py, release_gate.py)
   ├── pr-review/                               Meta-System #1: Deterministic PR & local review
   │   ├── SKILL.md
   │   └── scripts/ (preflight.py, synthesize.py)
@@ -66,6 +66,7 @@ ln -s /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator ~/.claude
 | `spec_gate.py` | `0` / `2` | Valid `spec.json`, non-vague ACs, 100% AC-to-slice coverage, clean git baseline, exports `pr-context` for `pr-review` |
 | `slice_guard.py` | `0` / `2` / `4` | Hard-blocks file-boundary leaks (`allowed_paths`), diff-size cap, and test anti-gaming (`.skip`/deleted assertions); soft-warns function length/nesting/complexity (`--strict-complexity` to hard-block); hard-stops with exit `4` after 3 retries |
 | `verify_gate.py` | `0` / `2` | Default-FAIL AC verification (`command` exit code + stdout regex, timestamped `runtime_evidence`, explicit `--manual-confirmed`) |
+| `audit_brief.py` | `0` / `2` | Renders 1-screen Human Gate #2 audit brief (Gate Strip, Behavioral Proof, top-3 Attention Map); enforces `--notes` (`assumptions`, `mental_model`, `key_invariant`) on `standard` tier |
 | `preflight.py` | `0` / `2` / `3` | Repo checks, lockfile/generated-code auto-ignore, `--paths`, `--pr`, signal-aware routing, per-skill slices, hard `--max-lines` budget guard (exit `3`) |
 | `synthesize.py` | `0` / `2` | Schema check, diff-hunk citation grounding, overlap dedupe, `self` vs. `teammate` confidence/nit gating |
 | `release_gate.py` | `0` / `2` | Verifies all slices committed, advances `state.json`, requires `--rollback-plan` only when high-risk surfaces (migrations, API/schema, auth/billing, env/infra) were touched |

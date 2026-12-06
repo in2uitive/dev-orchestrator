@@ -1,6 +1,6 @@
 ---
 name: build-feature
-description: Solo-developer feature meta-system. Chains Scope/Grill/ACs/Slices (spec-to-ac + spec_gate.py), per-slice TDD with atomicity/complexity guardrails (tdd-slice + slice_guard.py), default-FAIL AC verification (verify-ac + verify_gate.py), grounded self-review (pr-review), 1-click slice commits with /clear handoffs, and risk-triggered Stage 6 release & guardrail promotion (release_gate.py).
+description: Use when the user wants to build or resume a multi-step feature end-to-end, from spec through commit and release, rather than a one-off edit or a standalone review. Solo-developer feature meta-system. Chains Scope/Grill/ACs/Slices (spec-to-ac + spec_gate.py), per-slice TDD with atomicity/complexity guardrails (tdd-slice + slice_guard.py), default-FAIL AC verification (verify-ac + verify_gate.py), grounded self-review (pr-review), 1-click slice commits with /clear handoffs, and risk-triggered Stage 6 release & guardrail promotion (release_gate.py).
 ---
 
 # Build Feature (Solo-Developer Meta-System)
@@ -15,8 +15,8 @@ Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/
 ---
 
 ## Stages 1–3: Spec, Grill, ACs & Slices (`spec-to-ac` + `spec_gate.py`)
-1. Run `skills/spec-to-ac/SKILL.md`: inspect relevant codebase seams first, resolve genuine ambiguities one question at a time (`0–2` in `small`, focused grill in `standard` with recommended defaults), and write `.harness/features/<slug>/spec.json`.
-2. Run `spec_gate.py --spec .harness/features/<slug>/spec.json --repo . --init-state .harness/features/<slug>/state.json`.
+1. Run `$PLUGIN_ROOT/skills/spec-to-ac/SKILL.md`: inspect relevant codebase seams first, resolve genuine ambiguities one question at a time (`0–2` in `small`, focused grill in `standard` with recommended defaults), and write `.harness/features/<slug>/spec.json`.
+2. Run `python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" --spec .harness/features/<slug>/spec.json --repo . --init-state .harness/features/<slug>/state.json`.
 3. **Human Gate #1 (Explicit AC Lock):** Show the numbered AC table (`AC-ID`, `kind`, `statement`, `verification_type`), `non_goals`, and slice `allowed_paths`, and **wait for explicit user confirmation** before writing any code.
 
 ---
@@ -24,11 +24,11 @@ Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/
 ## Inner Per-Slice Loop (1 Slice per Fresh Context Window)
 
 ### Stage 4: Build + Guardrails (`tdd-slice` + `slice_guard.py`)
-1. Implement ONLY `current_slice_id` via `skills/tdd-slice/SKILL.md` (Red → Green → Refactor → De-Slop).
-2. Run repo checks + `slice_guard.py` (`--max-retries 3`, `--out .harness/features/<slug>/slice-guard-<SLICE-N>.json`). On exit `4` (`RETRY_EXHAUSTED`), **hard-stop** and ask whether to narrow/split, update spec/`allowed_paths`, or revert.
+1. Implement ONLY `current_slice_id` via `$PLUGIN_ROOT/skills/tdd-slice/SKILL.md` (Red → Green → Refactor → De-Slop).
+2. Run repo checks + `slice_guard.py` using the full command in `tdd-slice` step 5 (it passes `--state`, which `slice_guard.py` needs to count retries and return exit `4`). On exit `4` (`RETRY_EXHAUSTED`), **hard-stop** and ask whether to narrow/split, update spec/`allowed_paths`, or revert.
 
 ### Stage 5a: Default-FAIL AC Evaluation (`verify-ac` + `verify_gate.py`)
-Run `skills/verify-ac/SKILL.md` and `verify_gate.py` for `<SLICE-N>`. **Hard gate:** never enter Stage 5b until `verify_gate.py` exits `0`.
+Run `$PLUGIN_ROOT/skills/verify-ac/SKILL.md` and `$PLUGIN_ROOT/skills/build-feature/scripts/verify_gate.py` for `<SLICE-N>`. **Hard gate:** never enter Stage 5b until `verify_gate.py` exits `0`.
 
 ### Stage 5b: Grounded Self-Review (Reuses `pr-review`)
 1. Export slice PR context:
@@ -38,12 +38,20 @@ Run `skills/verify-ac/SKILL.md` and `verify_gate.py` for `<SLICE-N>`. **Hard gat
      --spec .harness/features/<slug>/spec.json --slice <SLICE-N> \
      --export-pr-context .harness/features/<slug>/pr-context-<SLICE-N>.json
    ```
-2. Run `skills/pr-review/SKILL.md` with `--scope working --mode self --skip-checks --pr-context-file .harness/features/<slug>/pr-context-<SLICE-N>.json --slice-guard-report .harness/features/<slug>/slice-guard-<SLICE-N>.json` (`--skip-checks` avoids re-running Stage 4–5a checks; `--slice-guard-report` feeds complexity warnings to `readability-review`).
+2. Run `$PLUGIN_ROOT/skills/pr-review/SKILL.md` with `--scope working --mode self --skip-checks --pr-context-file .harness/features/<slug>/pr-context-<SLICE-N>.json --slice-guard-report .harness/features/<slug>/slice-guard-<SLICE-N>.json` (`--skip-checks` avoids re-running Stage 4–5a checks; `--slice-guard-report` feeds complexity warnings to `readability-review`), and save JSON via `synthesize.py --format json --out .harness/features/<slug>/review-<SLICE-N>.json`.
 3. Fix any `blocking` findings, re-verify Stage 5a if code changed, and stop once no blocking findings remain.
 
 ### Slice Commit & `/clear` Handoff
-1. **Human Gate #2:** Present the slice summary, AC table, review summary, and proposed commit message for 1-click user approval.
-2. After commit, update `state.json`:
+1. **Human Gate #2 (1-Screen Audit Brief):** On `standard` tier, write `.harness/features/<slug>/notes-<SLICE-N>.json` (`assumptions`, `mental_model`, `key_invariant`); optional on `small`. Render the 1-screen brief + Attention Map and ask for 1-click commit approval:
+   ```bash
+   python3 "$PLUGIN_ROOT/skills/build-feature/scripts/audit_brief.py" \
+     --spec .harness/features/<slug>/spec.json --slice <SLICE-N> \
+     --slice-guard .harness/features/<slug>/slice-guard-<SLICE-N>.json \
+     --verification .harness/features/<slug>/verification-<SLICE-N>.json \
+     --review .harness/features/<slug>/review-<SLICE-N>.json \
+     --notes .harness/features/<slug>/notes-<SLICE-N>.json --repo . --max-attention 3
+   ```
+2. Present the brief and proposed commit message for 1-click user approval. After commit, update `state.json`:
    ```bash
    python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \
      --state .harness/features/<slug>/state.json --mark-committed <SLICE-N> --commit-sha <COMMIT_SHA>
