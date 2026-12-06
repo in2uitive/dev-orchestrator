@@ -6,6 +6,10 @@ Houses **two composable meta-systems** built from reusable atomic skills:
 1. **`pr-review`** — Multi-lens, grounded code review for local changes, local branches, and teammates' GitHub PRs (`--pr <num>`).
 2. **`build-feature`** — End-to-end solo-developer feature loop: `Scope/AC/Slices → Per-Slice TDD + Atomicity/Complexity Guardrails → Default-FAIL AC Evaluation → Grounded pr-review → Risk-Triggered Release & Guardrail Promotion`.
 
+## How It Works
+
+![dev-orchestrator animated workflow](./assets/dev-orchestrator-flow.svg)
+
 ## Architecture
 
 ```text

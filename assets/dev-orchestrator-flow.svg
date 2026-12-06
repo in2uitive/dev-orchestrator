@@ -1,0 +1,344 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 572" width="960" height="572" role="img" aria-labelledby="title desc">
+  <title id="title">dev-orchestrator — Animated Skill &amp; Gate Workflow</title>
+  <desc id="desc">Animated overview of the build-feature 6-stage loop and reusable pr-review 3-layer multi-lens pipeline.</desc>
+
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="prog-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="25%" stop-color="#f59e0b"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="75%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#34d399"/>
+    </marker>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#818cf8"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#a78bfa"/>
+    </marker>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <style>
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    }
+    .title { fill: #f8fafc; font-size: 18px; font-weight: 700; }
+    .subtitle { fill: #94a3b8; font-size: 11.5px; }
+    .sec-label { fill: #94a3b8; font-size: 10.5px; font-weight: 700; letter-spacing: 0.6px; }
+    .card { fill: #161b22; stroke: #30363d; stroke-width: 1.5; rx: 10; }
+    .subcard { fill: #0f1623; stroke: #293548; stroke-width: 1.25; rx: 8; }
+    .card-title { fill: #f1f5f9; font-size: 12.5px; font-weight: 700; }
+    .card-script { font-size: 10px; font-weight: 600; }
+    .bullet { fill: #cbd5e1; font-size: 10.5px; }
+    .pill-text { font-size: 9.2px; font-weight: 700; letter-spacing: 0.35px; }
+    .lens-core { fill: #1e293b; stroke: #6366f1; stroke-width: 1; rx: 5; }
+    .lens-sig { fill: #172033; stroke: #475569; stroke-width: 1; stroke-dasharray: 3 2; rx: 5; }
+    .lens-text { fill: #e2e8f0; font-size: 9.5px; font-weight: 600; }
+    .lens-sub { fill: #94a3b8; font-size: 8.8px; font-weight: 600; }
+    .flow-line { fill: none; stroke-width: 2; stroke-dasharray: 6 5; animation: dash-flow 1.2s linear infinite; }
+    .loop-line { fill: none; stroke: #475569; stroke-width: 1.4; stroke-dasharray: 5 4; animation: dash-flow 2.4s linear infinite; }
+
+    /* 15-second synchronized 6-phase highlight cycle */
+    .p1 { animation: glow-cyan 15s infinite; }
+    .p2 { animation: glow-amber 15s infinite; }
+    .p3 { animation: glow-emerald 15s infinite; }
+    .p4 { animation: glow-indigo-a 15s infinite; }
+    .p5 { animation: glow-indigo-b 15s infinite; }
+    .p6 { animation: glow-violet 15s infinite; }
+
+    .step-1 { opacity: 0; animation: show-1 15s infinite; }
+    .step-2 { opacity: 0; animation: show-2 15s infinite; }
+    .step-3 { opacity: 0; animation: show-3 15s infinite; }
+    .step-4 { opacity: 0; animation: show-4 15s infinite; }
+    .step-5 { opacity: 0; animation: show-5 15s infinite; }
+    .step-6 { opacity: 0; animation: show-6 15s infinite; }
+
+    .lens-pulse-1 { animation: lens-hi-1 15s infinite; }
+    .lens-pulse-2 { animation: lens-hi-2 15s infinite; }
+
+    .prog-bar {
+      stroke-dasharray: 876;
+      stroke-dashoffset: 876;
+      animation: progress-run 15s linear infinite;
+    }
+
+    @keyframes dash-flow {
+      from { stroke-dashoffset: 22; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes progress-run {
+      0% { stroke-dashoffset: 876; }
+      100% { stroke-dashoffset: 0; }
+    }
+
+    @keyframes glow-cyan {
+      0%, 15% { stroke: #38bdf8; stroke-width: 2.4; fill: #122436; }
+      17%, 100% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
+    }
+    @keyframes glow-amber {
+      0%, 16% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
+      17%, 32% { stroke: #f59e0b; stroke-width: 2.4; fill: #261e12; }
+      34%, 100% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
+    }
+    @keyframes glow-emerald {
+      0%, 33% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
+      34%, 49% { stroke: #34d399; stroke-width: 2.4; fill: #102620; }
+      51%, 100% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
+    }
+    @keyframes glow-indigo-a {
+      0%, 49% { stroke: #293548; stroke-width: 1.25; fill: #0f1623; }
+      50%, 66% { stroke: #818cf8; stroke-width: 2.4; fill: #181c36; }
+      68%, 100% { stroke: #293548; stroke-width: 1.25; fill: #0f1623; }
+    }
+    @keyframes glow-indigo-b {
+      0%, 66% { stroke: #293548; stroke-width: 1.25; fill: #0f1623; }
+      67%, 82% { stroke: #818cf8; stroke-width: 2.4; fill: #181c36; }
+      84%, 100% { stroke: #293548; stroke-width: 1.25; fill: #0f1623; }
+    }
+    @keyframes glow-violet {
+      0%, 82% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
+      83%, 99% { stroke: #a78bfa; stroke-width: 2.4; fill: #1f1936; }
+      100% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
+    }
+
+    @keyframes lens-hi-1 {
+      0%, 65% { stroke: #6366f1; fill: #1e293b; }
+      67%, 75% { stroke: #a5b4fc; fill: #2b3161; }
+      77%, 100% { stroke: #6366f1; fill: #1e293b; }
+    }
+    @keyframes lens-hi-2 {
+      0%, 72% { stroke: #475569; fill: #172033; }
+      74%, 82% { stroke: #38bdf8; fill: #142a40; }
+      84%, 100% { stroke: #475569; fill: #172033; }
+    }
+
+    @keyframes show-1 {
+      0%, 15% { opacity: 1; }
+      17%, 100% { opacity: 0; }
+    }
+    @keyframes show-2 {
+      0%, 16% { opacity: 0; }
+      17%, 32% { opacity: 1; }
+      34%, 100% { opacity: 0; }
+    }
+    @keyframes show-3 {
+      0%, 33% { opacity: 0; }
+      34%, 49% { opacity: 1; }
+      51%, 100% { opacity: 0; }
+    }
+    @keyframes show-4 {
+      0%, 49% { opacity: 0; }
+      50%, 66% { opacity: 1; }
+      68%, 100% { opacity: 0; }
+    }
+    @keyframes show-5 {
+      0%, 66% { opacity: 0; }
+      67%, 82% { opacity: 1; }
+      84%, 100% { opacity: 0; }
+    }
+    @keyframes show-6 {
+      0%, 82% { opacity: 0; }
+      83%, 99% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+  </style>
+
+  <!-- Outer Card Canvas -->
+  <rect x="2" y="2" width="956" height="568" rx="14" fill="url(#bg-grad)" stroke="#30363d" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="26" y="34" class="title">dev-orchestrator</text>
+  <rect x="188" y="18" width="214" height="22" rx="11" fill="#1e293b" stroke="#334155"/>
+  <text x="202" y="32.5" class="pill-text mono" fill="#38bdf8">TOKEN-BOUNDED · DETERMINISTIC</text>
+  <text x="26" y="54" class="subtitle">Two composable meta-systems built from atomic SKILL.md modules + zero-dependency Python gate scripts</text>
+
+  <!-- Live Phase Badge (Top Right) -->
+  <rect x="748" y="18" width="188" height="32" rx="8" fill="#161b22" stroke="#334155"/>
+  <g class="step-1">
+    <circle cx="764" cy="34" r="4.5" fill="#38bdf8"/>
+    <text x="776" y="37.5" class="pill-text mono" fill="#38bdf8">ACTIVE: 1/6 SPEC GATE</text>
+  </g>
+  <g class="step-2">
+    <circle cx="764" cy="34" r="4.5" fill="#f59e0b"/>
+    <text x="776" y="37.5" class="pill-text mono" fill="#f59e0b">ACTIVE: 2/6 TDD SLICE</text>
+  </g>
+  <g class="step-3">
+    <circle cx="764" cy="34" r="4.5" fill="#34d399"/>
+    <text x="776" y="37.5" class="pill-text mono" fill="#34d399">ACTIVE: 3/6 VERIFY AC</text>
+  </g>
+  <g class="step-4">
+    <circle cx="764" cy="34" r="4.5" fill="#818cf8"/>
+    <text x="776" y="37.5" class="pill-text mono" fill="#818cf8">ACTIVE: 4/6 PREFLIGHT</text>
+  </g>
+  <g class="step-5">
+    <circle cx="764" cy="34" r="4.5" fill="#818cf8"/>
+    <text x="776" y="37.5" class="pill-text mono" fill="#a5b4fc">ACTIVE: 5/6 SYNTHESIS</text>
+  </g>
+  <g class="step-6">
+    <circle cx="764" cy="34" r="4.5" fill="#a78bfa"/>
+    <text x="776" y="37.5" class="pill-text mono" fill="#a78bfa">ACTIVE: 6/6 GATE #2</text>
+  </g>
+
+  <!-- Meta-System #2 Header + Loop Back Arrow -->
+  <text x="26" y="84" class="sec-label">META-SYSTEM #2 · /build-feature (SOLO FEATURE LOOP)</text>
+  <path class="loop-line" d="M 830 94 L 830 76 L 358 76 L 358 92" marker-end="url(#arr-muted)"/>
+  <rect x="500" y="67" width="188" height="17" rx="4" fill="#0d1117"/>
+  <text x="508" y="79" class="mono" font-size="9.5" fill="#94a3b8">Next slice: /clear → --resume</text>
+
+  <!-- Stage 1-3 Card -->
+  <rect x="24" y="96" width="202" height="122" class="card p1"/>
+  <rect x="36" y="106" width="120" height="18" rx="4" fill="#0c2d48"/>
+  <text x="44" y="118.5" class="pill-text mono" fill="#38bdf8">STAGES 1–3 · SPEC</text>
+  <text x="36" y="142" class="card-title">spec-to-ac</text>
+  <text x="114" y="142" class="card-script mono" fill="#38bdf8">spec_gate.py</text>
+  <text x="36" y="162" class="bullet">• Auto-tier: small / standard</text>
+  <text x="36" y="180" class="bullet">• Tracer-bullet SLICE-1 lock</text>
+  <text x="36" y="198" class="bullet">• Human Gate #1 (AC confirm)</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="226" y1="157" x2="254" y2="157" class="flow-line" stroke="#38bdf8" marker-end="url(#arr-cyan)"/>
+
+  <!-- Stage 4 Card -->
+  <rect x="258" y="96" width="202" height="122" class="card p2"/>
+  <rect x="270" y="106" width="144" height="18" rx="4" fill="#3b2609"/>
+  <text x="278" y="118.5" class="pill-text mono" fill="#f59e0b">STAGE 4 · VERTICAL TDD</text>
+  <text x="270" y="142" class="card-title">tdd-slice</text>
+  <text x="334" y="142" class="card-script mono" fill="#f59e0b">slice_guard.py</text>
+  <text x="270" y="162" class="bullet">• 1 test → green → De-Slop</text>
+  <text x="270" y="180" class="bullet">• Path lock &amp; diff-size cap</text>
+  <text x="270" y="198" class="bullet">• Hard stop after 3 retries</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="460" y1="157" x2="488" y2="157" class="flow-line" stroke="#f59e0b" marker-end="url(#arr-amber)"/>
+
+  <!-- Stage 5a Card -->
+  <rect x="492" y="96" width="202" height="122" class="card p3"/>
+  <rect x="504" y="106" width="134" height="18" rx="4" fill="#0b3227"/>
+  <text x="512" y="118.5" class="pill-text mono" fill="#34d399">STAGE 5a · VERIFY AC</text>
+  <text x="504" y="142" class="card-title">verify-ac</text>
+  <text x="570" y="142" class="card-script mono" fill="#34d399">verify_gate.py</text>
+  <text x="504" y="162" class="bullet">• Default-FAIL every AC</text>
+  <text x="504" y="180" class="bullet">• Command / runtime proof</text>
+  <text x="504" y="198" class="bullet">• Explicit manual confirm</text>
+
+  <!-- Stage 6 / Human Gate #2 Card -->
+  <rect x="726" y="96" width="210" height="122" class="card p6"/>
+  <rect x="738" y="106" width="132" height="18" rx="4" fill="#2a1d4a"/>
+  <text x="746" y="118.5" class="pill-text mono" fill="#a78bfa">GATE #2 &amp; STAGE 6</text>
+  <text x="738" y="142" class="mono" font-size="9.5" font-weight="600" fill="#a78bfa">audit_brief.py → release_gate.py</text>
+  <text x="738" y="162" class="bullet">• 1-screen brief + Attention Map</text>
+  <text x="738" y="180" class="bullet">• 1-click commit approval</text>
+  <text x="738" y="198" class="bullet">• Risk-triggered rollback</text>
+
+  <!-- Meta-System #1 Container: pr-review -->
+  <rect x="24" y="260" width="912" height="194" rx="12" fill="#131926" stroke="#334155" stroke-width="1.5"/>
+  <text x="42" y="283" class="sec-label" fill="#a5b4fc">META-SYSTEM #1 · /pr-review (STAGE 5b SELF-REVIEW OR STANDALONE)</text>
+  <rect x="488" y="269" width="276" height="20" rx="10" fill="#1e1b4b" stroke="#4f46e5"/>
+  <text x="500" y="282.5" class="mono" font-size="9.5" fill="#c7d2fe">Standalone: --scope working | branch | --pr</text>
+
+  <!-- Connector 5a -> 5b (down into pr-review above Layer 1) -->
+  <path class="flow-line" stroke="#34d399" d="M 593 218 L 593 242 L 148 242 L 148 258" marker-end="url(#arr-emerald)"/>
+  <rect x="274" y="232" width="194" height="17" rx="4" fill="#0d1117"/>
+  <text x="282" y="244" class="mono" font-size="9.5" fill="#34d399">exit 0 → Stage 5b self-review</text>
+
+  <!-- Connector 5b -> Human Gate #2 (clear corridor at x=832 from synthesize.py up to Card 4) -->
+  <path class="flow-line" stroke="#818cf8" d="M 832 298 L 832 222" marker-end="url(#arr-violet)"/>
+  <rect x="762" y="232" width="144" height="17" rx="4" fill="#0d1117"/>
+  <text x="770" y="244" class="mono" font-size="9.5" fill="#a78bfa">0 blocking → Gate #2</text>
+
+  <!-- Layer 1: Pre-Flight -->
+  <rect x="42" y="298" width="210" height="140" class="subcard p4"/>
+  <rect x="54" y="308" width="128" height="18" rx="4" fill="#1e1b4b"/>
+  <text x="62" y="320.5" class="pill-text mono" fill="#818cf8">LAYER 1 · PREFLIGHT</text>
+  <text x="54" y="344" class="card-script mono" fill="#a5b4fc">preflight.py</text>
+  <text x="54" y="364" class="bullet">• Auto-ignores lock &amp; gen files</text>
+  <text x="54" y="382" class="bullet">• Signal-aware skill routing</text>
+  <text x="54" y="400" class="bullet">• Per-skill diff slices</text>
+  <text x="54" y="418" class="bullet">• Hard token cap (exit 3)</text>
+
+  <!-- Arrow L1 -> L2 -->
+  <line x1="252" y1="368" x2="278" y2="368" class="flow-line" stroke="#818cf8" marker-end="url(#arr-indigo)"/>
+
+  <!-- Layer 2: Atomic Lenses -->
+  <rect x="282" y="298" width="380" height="140" class="subcard p5"/>
+  <rect x="294" y="308" width="152" height="18" rx="4" fill="#1e1b4b"/>
+  <text x="302" y="320.5" class="pill-text mono" fill="#818cf8">LAYER 2 · ATOMIC LENSES</text>
+  <text x="456" y="320.5" class="lens-sub">Fast 1-pass or Deep isolated</text>
+
+  <!-- Core Lenses (Always On) -->
+  <text x="294" y="340" class="lens-sub">CORE LENSES (ALWAYS ON)</text>
+  <rect x="294" y="346" width="172" height="22" class="lens-core lens-pulse-1"/>
+  <text x="305" y="360.5" class="lens-text mono">readability-review</text>
+  <rect x="476" y="346" width="174" height="22" class="lens-core lens-pulse-1"/>
+  <text x="486" y="360.5" class="lens-text mono">spec-alignment-review</text>
+
+  <rect x="294" y="373" width="172" height="22" class="lens-core lens-pulse-1"/>
+  <text x="303" y="387.5" class="lens-text mono">edge-case-invariant</text>
+  <rect x="476" y="373" width="174" height="22" class="lens-core lens-pulse-1"/>
+  <text x="486" y="387.5" class="lens-text mono">test-integrity-review</text>
+
+  <!-- Signal-Routed Lenses -->
+  <text x="294" y="408" class="lens-sub">SIGNAL-ROUTED (RISK &amp; DIFF TRIGGERS)</text>
+  <rect x="294" y="413" width="114" height="19" class="lens-sig lens-pulse-2"/>
+  <text x="303" y="425.5" class="lens-sub mono" fill="#7dd3fc">security-hygiene</text>
+  <rect x="415" y="413" width="118" height="19" class="lens-sig lens-pulse-2"/>
+  <text x="424" y="425.5" class="lens-sub mono" fill="#7dd3fc">repo-conventions</text>
+  <rect x="540" y="413" width="110" height="19" class="lens-sig lens-pulse-2"/>
+  <text x="551" y="425.5" class="lens-sub mono" fill="#7dd3fc">perf-and-cost</text>
+
+  <!-- Arrow L2 -> L3 -->
+  <line x1="662" y1="368" x2="688" y2="368" class="flow-line" stroke="#818cf8" marker-end="url(#arr-indigo)"/>
+
+  <!-- Layer 3: Synthesize -->
+  <rect x="692" y="298" width="226" height="140" class="subcard p5"/>
+  <rect x="704" y="308" width="142" height="18" rx="4" fill="#1e1b4b"/>
+  <text x="712" y="320.5" class="pill-text mono" fill="#818cf8">LAYER 3 · SYNTHESIZE</text>
+  <text x="704" y="344" class="card-script mono" fill="#a5b4fc">synthesize.py</text>
+  <text x="704" y="364" class="bullet">• Strict JSON schema check</text>
+  <text x="704" y="382" class="bullet">• Diff-hunk citation grounding</text>
+  <text x="704" y="400" class="bullet">• Overlap deduplication</text>
+  <text x="704" y="418" class="bullet">• self vs teammate gating</text>
+
+  <!-- Bottom Live Walkthrough Strip -->
+  <rect x="24" y="470" width="912" height="82" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.25"/>
+  <text x="42" y="490" class="sec-label" fill="#94a3b8">LIVE WALKTHROUGH (15s LOOP)</text>
+
+  <!-- Rotating Walkthrough Explanations -->
+  <text x="42" y="511" class="mono step-1" font-size="11" fill="#e2e8f0">1/6  Spec &amp; Lock: spec-to-ac grills edge cases; spec_gate.py enforces tracer-bullet SLICE-1 → Human Gate #1.</text>
+  <text x="42" y="511" class="mono step-2" font-size="11" fill="#e2e8f0">2/6  Vertical TDD: tdd-slice writes 1 failing test → minimal green code → De-Slop; slice_guard.py caps diff &amp; retries.</text>
+  <text x="42" y="511" class="mono step-3" font-size="11" fill="#e2e8f0">3/6  Default-FAIL Verify: verify_gate.py runs command/runtime ACs; blocks review until every slice AC proves PASS.</text>
+  <text x="42" y="511" class="mono step-4" font-size="11" fill="#e2e8f0">4/6  Pre-Flight: preflight.py ignores lockfiles/generated code, routes signal-triggered lenses, enforces token budget.</text>
+  <text x="42" y="511" class="mono step-5" font-size="11" fill="#e2e8f0">5/6  Grounded Lenses: atomic skills return JSON; synthesize.py verifies diff-hunk citations, dedupes &amp; gates noise.</text>
+  <text x="42" y="511" class="mono step-6" font-size="11" fill="#e2e8f0">6/6  Audit &amp; Release: audit_brief.py renders 1-screen brief + top-3 Attention Map → commit, /clear, release_gate.py.</text>
+
+  <!-- Progress Track + Animated Bar -->
+  <line x1="42" y1="527" x2="918" y2="527" stroke="#263042" stroke-width="4" stroke-linecap="round"/>
+  <line x1="42" y1="527" x2="918" y2="527" stroke="url(#prog-grad)" stroke-width="4" stroke-linecap="round" class="prog-bar"/>
+
+  <!-- Color Legend -->
+  <circle cx="48" cy="543" r="3.5" fill="#38bdf8"/><text x="58" y="546.5" class="lens-sub">Spec &amp; Slicing</text>
+  <circle cx="154" cy="543" r="3.5" fill="#f59e0b"/><text x="164" y="546.5" class="lens-sub">TDD &amp; Guardrails</text>
+  <circle cx="276" cy="543" r="3.5" fill="#34d399"/><text x="286" y="546.5" class="lens-sub">Default-FAIL Verify</text>
+  <circle cx="410" cy="543" r="3.5" fill="#818cf8"/><text x="420" y="546.5" class="lens-sub">Grounded PR Review</text>
+  <circle cx="550" cy="543" r="3.5" fill="#a78bfa"/><text x="560" y="546.5" class="lens-sub">Human Gate #2 &amp; Release</text>
+  <text x="706" y="546.5" class="lens-sub mono" fill="#64748b">Exit codes: 0 pass · 2 gate · 3/4 cap</text>
+</svg>
