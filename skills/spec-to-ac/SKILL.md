@@ -23,7 +23,8 @@ The user does **not** need to specify a tier manually:
    - **`small` tier:** Ask **0–2 targeted questions** *only* if a requirement or edge case is genuinely ambiguous; always include your recommended default.
    - **`standard` tier:** Walk through each genuine design/edge-case ambiguity **one question at a time** with a recommended default—covering failure behavior, non-goals, data/API contracts, and how each AC should be verified (`command`, `runtime_evidence`, or `manual`). Stop asking as soon as all real branches are resolved (typically 2–5 questions).
 3. **Compile `.harness/features/<slug>/spec.json`:**
-   - Fill `scope` (`problem`, `non_goals`, `simplest_viable_approach`, `seams`), observable `acceptance_criteria` (`AC-1`, ...), and bounded vertical `slices` (`SLICE-1`, ..., `max_diff_lines <= 500`, `max_files <= 8`, tight `allowed_paths`, 100% AC coverage).
+   - Fill `scope` (`problem`, `non_goals`, `simplest_viable_approach`, `seams`), observable `acceptance_criteria` (`AC-1`, ...), and bounded **vertical** `slices` (`SLICE-1`, ..., `max_diff_lines <= 500`, `max_files <= 8`, tight `allowed_paths`, 100% AC coverage).
+   - **Tracer-Bullet `SLICE-1` (No Horizontal Slicing):** Never split horizontally by architectural layer (e.g., `SLICE-1`: models only, `SLICE-2`: services only). `SLICE-1` must cut thinly end-to-end through an observable behavior with at least one `command` or `runtime_evidence` AC (`spec_gate.py` enforces this deterministically).
 4. **Run Deterministic Gate (`spec_gate.py`):**
    ```bash
    PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator}"

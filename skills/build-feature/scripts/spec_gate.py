@@ -40,6 +40,11 @@ VAGUE_PHRASES_RE = re.compile(
     re.IGNORECASE,
 )
 
+PASSIVE_LAYER_RE = re.compile(
+    r"(^|/)(models?|types?|schemas?|migrations?)(/|$)|\.d\.ts$",
+    re.IGNORECASE,
+)
+
 
 def _is_non_empty_str(val: Any) -> bool:
     return isinstance(val, str) and bool(val.strip())
@@ -49,11 +54,57 @@ def _is_strict_int(val: Any) -> bool:
     return isinstance(val, int) and not isinstance(val, bool)
 
 
-def validate_spec(spec: Any) -> list[str]:
-    """Return a list of deterministic validation errors for spec.json."""
+def _has_verifiable_ac(first_ac_ids: list[Any], ac_by_id: dict[str, dict[str, Any]]) -> bool:
+    for aid in first_ac_ids:
+        if isinstance(aid, str):
+            vtype = ac_by_id.get(aid, {}).get("verification_type")
+            if vtype in ("command", "runtime_evidence"):
+                return True
+    return False
+
+
+def _is_passive_layer_only(paths: Any) -> bool:
+    if not isinstance(paths, list) or not paths:
+        return False
+    return all(isinstance(p, str) and bool(PASSIVE_LAYER_RE.search(p)) for p in paths)
+
+
+def _check_tracer_bullet_slice1(
+    acs: Any, slices: Any
+) -> tuple[list[str], list[str]]:
+    """Verify SLICE-1 is a verifiable vertical tracer bullet, not a passive layer-only slice."""
+    if not (isinstance(acs, list) and isinstance(slices, list) and slices and isinstance(slices[0], dict)):
+        return [], []
+    ac_by_id = {
+        ac["id"]: ac
+        for ac in acs
+        if isinstance(ac, dict) and isinstance(ac.get("id"), str)
+    }
+    first_slice = slices[0]
+    slice_label = first_slice.get("id", "SLICE-1")
+    first_ac_ids = first_slice.get("ac_ids")
     errors: list[str] = []
+    warnings: list[str] = []
+
+    if isinstance(first_ac_ids, list) and first_ac_ids and not _has_verifiable_ac(first_ac_ids, ac_by_id):
+        errors.append(
+            f"{slice_label} must be a verifiable vertical tracer bullet "
+            "with at least one 'command' or 'runtime_evidence' AC"
+        )
+    if _is_passive_layer_only(first_slice.get("allowed_paths")):
+        warnings.append(
+            f"{slice_label} allowed_paths only touch passive layers "
+            "(models/types/schemas/migrations); prefer a thin end-to-end vertical tracer bullet."
+        )
+    return errors, warnings
+
+
+def validate_spec_with_warnings(spec: Any) -> tuple[list[str], list[str]]:
+    """Return (hard_errors, soft_warnings) for spec.json."""
+    errors: list[str] = []
+    warnings: list[str] = []
     if not isinstance(spec, dict):
-        return ["spec must be a JSON object"]
+        return ["spec must be a JSON object"], warnings
 
     if spec.get("schema_version") != SCHEMA_VERSION:
         errors.append(f"schema_version must be '{SCHEMA_VERSION}'")
@@ -212,6 +263,16 @@ def validate_spec(spec: Any) -> list[str]:
                 + "; ".join(escalation_reasons)
             )
 
+    tb_errors, tb_warnings = _check_tracer_bullet_slice1(acs, slices)
+    errors.extend(tb_errors)
+    warnings.extend(tb_warnings)
+
+    return errors, warnings
+
+
+def validate_spec(spec: Any) -> list[str]:
+    """Return a list of deterministic validation errors for spec.json."""
+    errors, _ = validate_spec_with_warnings(spec)
     return errors
 
 
@@ -348,9 +409,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"spec_gate error: {exc}", file=sys.stderr)
         return 1
 
-    errors = validate_spec(spec)
+    errors, warnings = validate_spec_with_warnings(spec)
     baseline: dict[str, Any] = {}
-    warnings: list[str] = []
 
     if not errors and args.init_state:
         baseline, baseline_errors = check_git_baseline(

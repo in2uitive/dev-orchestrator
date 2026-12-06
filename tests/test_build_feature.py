@@ -254,6 +254,75 @@ class TestSpecGate(unittest.TestCase):
             self.assertIn("auth_or_billing", joined)
             self.assertIn("max_diff_lines=650", joined)
 
+    def test_tracer_bullet_slice1_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+
+            # 1. SLICE-1 with ONLY a manual AC (no command/runtime_evidence) -> hard block (exit 2)
+            manual_only = _sample_spec(slug="manual-s1", tier="standard")
+            manual_only["slices"][0]["ac_ids"] = ["AC-3"]
+            manual_only["slices"][1]["ac_ids"] = ["AC-1", "AC-2"]
+            p_manual = base / "manual_only.json"
+            p_manual.write_text(json.dumps(manual_only), encoding="utf-8")
+            proc_manual = subprocess.run(
+                [sys.executable, str(BUILD_SCRIPTS / "spec_gate.py"), "--spec", str(p_manual)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_manual.returncode, 2, proc_manual.stdout)
+            manual_report = json.loads(proc_manual.stdout)
+            self.assertTrue(
+                any("SLICE-1" in e and "tracer bullet" in e.lower() for e in manual_report["errors"]),
+                manual_report["errors"],
+            )
+
+            # 2. SLICE-1 with command AC touching only passive layers (models/, schemas/) -> exit 0 + soft warning
+            passive = _sample_spec(slug="passive-s1", tier="standard")
+            passive["slices"][0]["allowed_paths"] = ["src/models/user.py", "src/schemas/user.py"]
+            p_passive = base / "passive.json"
+            p_passive.write_text(json.dumps(passive), encoding="utf-8")
+            proc_passive = subprocess.run(
+                [sys.executable, str(BUILD_SCRIPTS / "spec_gate.py"), "--spec", str(p_passive)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_passive.returncode, 0, proc_passive.stdout)
+            passive_report = json.loads(proc_passive.stdout)
+            self.assertTrue(
+                any("passive" in w.lower() for w in passive_report["warnings"]),
+                passive_report["warnings"],
+            )
+
+            # 3. Normal vertical SLICE-1 with command AC and active code -> exit 0, no passive warning
+            vertical = _sample_spec(slug="vertical-s1", tier="standard")
+            p_vertical = base / "vertical.json"
+            p_vertical.write_text(json.dumps(vertical), encoding="utf-8")
+            proc_vertical = subprocess.run(
+                [sys.executable, str(BUILD_SCRIPTS / "spec_gate.py"), "--spec", str(p_vertical)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_vertical.returncode, 0, proc_vertical.stdout)
+            vertical_report = json.loads(proc_vertical.stdout)
+            self.assertEqual(vertical_report["warnings"], [])
+
+            # 4. SLICE-1 whose only verifiable AC is runtime_evidence -> exit 0
+            rt_only = _sample_spec(slug="runtime-s1", tier="standard")
+            rt_only["slices"][0]["ac_ids"] = ["AC-2"]
+            rt_only["slices"][1]["ac_ids"] = ["AC-1", "AC-3"]
+            p_rt = base / "runtime_only.json"
+            p_rt.write_text(json.dumps(rt_only), encoding="utf-8")
+            proc_rt = subprocess.run(
+                [sys.executable, str(BUILD_SCRIPTS / "spec_gate.py"), "--spec", str(p_rt)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_rt.returncode, 0, proc_rt.stdout)
+
 
 class TestSliceGuard(unittest.TestCase):
     def test_hard_blocks_boundary_leak_anti_gaming_and_exhausts_retry_cap(self) -> None:

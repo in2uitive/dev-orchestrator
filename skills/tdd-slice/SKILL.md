@@ -10,10 +10,10 @@ Build **one** atomic vertical slice (`SLICE-N`) with minimal complexity, zero dr
 
 ## Hard Rules (Non-Negotiable)
 1. **Stay strictly inside `slice.allowed_paths`:** Never touch unrelated files for "while I'm here" refactors. If a needed file was missed in the spec, stop and ask the user to update `spec.json`.
-2. **Test-First Discipline (Red → Green → Refactor):**
+2. **Vertical Test-First Discipline (No Horizontal TDD):**
    - Start at the declared `scope.seams`.
-   - Write a failing test covering the slice's ACs first (verify it actually fails for the right reason).
-   - Write the **simplest, most direct production code** to turn the test green—no speculative factories, single-use interfaces, or unrequested config flags (Rule of Three / YAGNI).
+   - **Strict 1-test-at-a-time loop:** Write **one** failing test for a single narrow behavior (verify it fails for the right reason) → write the **simplest, most direct production code** to make *that one test* pass → refactor → only then write the next test.
+   - **Never do horizontal TDD:** Do **not** bulk-write all tests first before implementing the first green path (that couples tests to guessed internals and breaks on refactor). Avoid speculative factories, single-use interfaces, or unrequested config flags (Rule of Three / YAGNI).
 3. **Mandatory De-Slop / Deletion Pass (Green → Minimal):**
    - Once tests are green, make one explicit simplification pass: inline single-use wrappers, delete dead helpers/branches, flatten unnecessary nesting, and verify tests stay green.
 4. **Never game tests:** Never add `.skip` / `xfail` or weaken pre-existing assertions to force a green build.
