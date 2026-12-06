@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "name": "python-lint",
+      "command": "ruff check ."
+    },
+    {
+      "name": "python-types",
+      "command": "mypy ."
+    },
+    {
+      "name": "python-tests",
+      "command": "pytest -q"
+    }
+  ],
+  "ignore": [
+    "apps/*/openapi.json",
+    "apps/*/src/api/*.d.ts"
+  ]
+}

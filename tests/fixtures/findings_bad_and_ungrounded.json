@@ -1,0 +1,44 @@
+[
+  {
+    "schema_version": "1.0",
+    "skill_name": "edge-case-and-invariant-review",
+    "status": "issues_found",
+    "findings": [
+      {
+        "id": "EDGE-99",
+        "severity": "blocking",
+        "confidence": 0.95,
+        "file": "src/billing/nonexistent.py",
+        "line_range": [10, 12],
+        "symbol": "ghost_fn",
+        "title": "Hallucinated file citation",
+        "evidence": "Claims a bug in a file not present in the diff.",
+        "recommended_action": "Fix ghost_fn.",
+        "teammate_phrasing": "Could ghost_fn fail here?"
+      },
+      {
+        "id": "EDGE-98",
+        "severity": "blocking",
+        "confidence": 0.95,
+        "file": "src/billing/webhook.py",
+        "line_range": [200, 210],
+        "symbol": "far_away_fn",
+        "title": "Hallucinated out-of-hunk line range",
+        "evidence": "Cites lines 200-210 which are outside any hunk in diff_scope.",
+        "recommended_action": "Fix far_away_fn.",
+        "teammate_phrasing": "Could lines 200-210 break?"
+      },
+      {
+        "id": "EDGE-BAD",
+        "severity": "critical",
+        "confidence": 1.5,
+        "file": "src/billing/webhook.py",
+        "line_range": [25, 20],
+        "title": "Malformed schema entry",
+        "evidence": "Invalid severity, confidence > 1.0, and inverted line_range.",
+        "recommended_action": "Fix.",
+        "teammate_phrasing": "Fix?"
+      }
+    ]
+  }
+]

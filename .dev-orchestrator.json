@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {
+      "name": "unit-and-static-audit",
+      "command": "python3 -m unittest discover -s tests -v"
+    }
+  ],
+  "ignore": []
+}

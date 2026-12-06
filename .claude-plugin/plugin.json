@@ -1,0 +1,8 @@
+{
+  "name": "dev-orchestrator",
+  "version": "0.2.0",
+  "description": "Deterministic, composable engineering harness for coding agents — featuring build-feature (spec -> atomic TDD slices -> default-FAIL AC verification -> release gate) and pr-review (multi-lens grounded code review).",
+  "author": {
+    "name": "heeyoungkwon"
+  }
+}

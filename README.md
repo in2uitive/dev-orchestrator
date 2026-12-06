@@ -1,0 +1,77 @@
+# dev-orchestrator
+
+A modular, deterministic, **token-bounded** engineering harness built on the open **`agentskills.io` (`SKILL.md`)** standard, packaged natively as a **Claude Code plugin** (`.claude-plugin/plugin.json`), with language-neutral **JSON Schema contracts** and zero-dependency **Python 3** CLI scripts.
+
+Houses **two composable meta-systems** built from reusable atomic skills:
+1. **`pr-review`** — Multi-lens, grounded code review for local changes, local branches, and teammates' GitHub PRs (`--pr <num>`).
+2. **`build-feature`** — End-to-end solo-developer feature loop: `Scope/AC/Slices → Per-Slice TDD + Atomicity/Complexity Guardrails → Default-FAIL AC Evaluation → Grounded pr-review → Risk-Triggered Release & Guardrail Promotion`.
+
+## Architecture
+
+```text
+.claude-plugin/plugin.json                     Claude Code plugin manifest
+contracts/                                     Language-neutral JSON Schemas (single source of truth)
+  ├── review-input.schema.json
+  ├── review-output.schema.json
+  ├── spec.schema.json
+  ├── verification-report.schema.json
+  └── feature-state.schema.json
+shared/                                        Shared Python primitives (git_diff.py, config.py, risk.py)
+evals/                                         Sandbox setup & 3-scenario behavioral audit checklist
+hooks/pre_pr_gate.py                           Layer 0 deterministic pre-PR hard gate (exit 2)
+skills/
+  ├── build-feature/                           Meta-System #2: Solo-developer feature loop
+  │   ├── SKILL.md
+  │   └── scripts/ (spec_gate.py, slice_guard.py, verify_gate.py, release_gate.py)
+  ├── pr-review/                               Meta-System #1: Deterministic PR & local review
+  │   ├── SKILL.md
+  │   └── scripts/ (preflight.py, synthesize.py)
+  ├── spec-to-ac/                              Atomic: Scope, ACs, and vertical slice planner
+  ├── tdd-slice/                               Atomic: Test-first slice builder + de-slop pass
+  ├── verify-ac/                               Atomic: Default-FAIL runtime/command AC evaluator
+  ├── readability-review/                      Atomic: Cognitive load, complexity & over-abstraction
+  ├── spec-alignment-review/                   Atomic: Acceptance criteria fidelity & scope creep
+  ├── edge-case-and-invariant-review/          Atomic: Boundary conditions, races & invariants
+  ├── test-integrity-review/                   Atomic: Test anti-gaming & failure-path coverage
+  ├── security-and-hygiene-review/             Atomic (signal-routed): Auth, injection & secret leaks
+  ├── repo-conventions-review/                 Atomic (signal-routed): Repo standards & reuse
+  └── performance-and-cost-review/             Atomic (signal-routed): N+1, loops & API/LLM cost
+```
+
+## Using in Claude Code
+
+### Load directly while developing (recommended)
+From any target repository:
+
+```bash
+claude --plugin-dir /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator
+```
+
+- Start a solo feature: `/dev-orchestrator:build-feature` (supports `small` vs `standard` tier and `--resume <slug>` after `/clear`)
+- Review local changes or a teammate's PR: `/dev-orchestrator:pr-review` (local `--scope working`, `--scope staged`, `--scope branch`, or GitHub `--pr 123`)
+- Pick up edits without restarting: `/reload-plugins`
+
+### Or symlink globally for all repos
+```bash
+ln -s /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator ~/.claude/skills/dev-orchestrator
+```
+
+## Feature Artifacts & Git Hygiene
+`build-feature` stores per-feature artifacts locally in `.harness/features/<slug>/` (`spec.json`, `state.json`, `verification-*.json`, optional `rollback.md`). Add `.harness/` to your target repo's `.gitignore`—`preflight.py` and `slice_guard.py` also auto-ignore `.harness/` so harness artifacts never pollute diffs or consume review tokens.
+
+## Key Deterministic Guardrails
+
+| Gate Script | Exit Codes | What It Enforces Deterministically |
+|---|---|---|
+| `spec_gate.py` | `0` / `2` | Valid `spec.json`, non-vague ACs, 100% AC-to-slice coverage, clean git baseline, exports `pr-context` for `pr-review` |
+| `slice_guard.py` | `0` / `2` / `4` | Hard-blocks file-boundary leaks (`allowed_paths`), diff-size cap, and test anti-gaming (`.skip`/deleted assertions); soft-warns function length/nesting/complexity (`--strict-complexity` to hard-block); hard-stops with exit `4` after 3 retries |
+| `verify_gate.py` | `0` / `2` | Default-FAIL AC verification (`command` exit code + stdout regex, timestamped `runtime_evidence`, explicit `--manual-confirmed`) |
+| `preflight.py` | `0` / `2` / `3` | Repo checks, lockfile/generated-code auto-ignore, `--paths`, `--pr`, signal-aware routing, per-skill slices, hard `--max-lines` budget guard (exit `3`) |
+| `synthesize.py` | `0` / `2` | Schema check, diff-hunk citation grounding, overlap dedupe, `self` vs. `teammate` confidence/nit gating |
+| `release_gate.py` | `0` / `2` | Verifies all slices committed, advances `state.json`, requires `--rollback-plan` only when high-risk surfaces (migrations, API/schema, auth/billing, env/infra) were touched |
+
+## Running the Harness Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```

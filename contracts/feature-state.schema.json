@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dev-orchestrator.local/contracts/feature-state.schema.json",
+  "title": "FeatureState",
+  "description": "Lightweight cross-session handoff state stored in .harness/features/<slug>/state.json so solo devs can /clear cleanly between slices.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "slug",
+    "tier",
+    "branch",
+    "baseline_sha",
+    "current_slice_id",
+    "slices"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "slug": { "type": "string" },
+    "tier": { "type": "string", "enum": ["small", "standard"] },
+    "branch": { "type": "string" },
+    "baseline_sha": { "type": "string" },
+    "current_slice_id": { "type": ["string", "null"] },
+    "slices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "retries"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "in_progress", "blocked", "verified", "committed"]
+          },
+          "retries": { "type": "integer", "minimum": 0 },
+          "commit_sha": { "type": ["string", "null"] },
+          "last_failure": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

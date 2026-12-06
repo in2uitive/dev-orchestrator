@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dev-orchestrator.local/contracts/verification-report.schema.json",
+  "title": "VerificationReport",
+  "description": "Default-FAIL Stage 5a AC evaluation ledger produced by verify_gate.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "slug",
+    "slice_id",
+    "all_passed",
+    "results"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "slug": { "type": "string" },
+    "slice_id": { "type": "string" },
+    "evaluated_at": { "type": "string" },
+    "all_passed": { "type": "boolean" },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ac_id", "statement", "verification_type", "status", "detail"],
+        "properties": {
+          "ac_id": { "type": "string" },
+          "statement": { "type": "string" },
+          "verification_type": {
+            "type": "string",
+            "enum": ["command", "runtime_evidence", "manual"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["PASS", "FAIL"]
+          },
+          "command": { "type": ["string", "null"] },
+          "exit_code": { "type": ["integer", "null"] },
+          "proof": { "type": ["string", "null"] },
+          "artifact_path": { "type": ["string", "null"] },
+          "recorded_at": { "type": ["string", "null"] },
+          "detail": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Stage 1-3 deterministic gate: validates spec.json, initializes state.json, and exports pr-context.
+
+Zero external dependencies (Python 3.10+ stdlib only).
+
+Exit codes:
+  0  Spec is valid (and baseline/state check succeeded if requested)
+  2  Deterministic spec or clean-baseline violation (JSON report printed to stdout)
+  1  CLI usage or unreadable input error
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+# Import shared high-risk surface detector (single source of truth)
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from shared.risk import detect_risk_surfaces  # noqa: E402
+
+SCHEMA_VERSION = "1.0"
+SMALL_TIER_MAX_ACS = 4
+SMALL_TIER_MAX_DIFF_LINES = 500
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+AC_ID_RE = re.compile(r"^AC-[0-9]+$")
+SLICE_ID_RE = re.compile(r"^SLICE-[0-9]+$")
+VALID_TIERS = {"small", "standard"}
+VALID_AC_KINDS = {"happy_path", "edge_case", "invariant"}
+VALID_VERIFICATION_TYPES = {"command", "runtime_evidence", "manual"}
+
+VAGUE_PHRASES_RE = re.compile(
+    r"^(works?\s+(well|properly|correctly|as\s+expected)|is\s+fast|looks?\s+good|clean\s+code)\.?$",
+    re.IGNORECASE,
+)
+
+
+def _is_non_empty_str(val: Any) -> bool:
+    return isinstance(val, str) and bool(val.strip())
+
+
+def _is_strict_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
+def validate_spec(spec: Any) -> list[str]:
+    """Return a list of deterministic validation errors for spec.json."""
+    errors: list[str] = []
+    if not isinstance(spec, dict):
+        return ["spec must be a JSON object"]
+
+    if spec.get("schema_version") != SCHEMA_VERSION:
+        errors.append(f"schema_version must be '{SCHEMA_VERSION}'")
+
+    slug = spec.get("slug")
+    if not isinstance(slug, str) or not SLUG_RE.match(slug):
+        errors.append("slug must match ^[a-z0-9][a-z0-9-]*$")
+
+    tier = spec.get("tier")
+    if tier not in VALID_TIERS:
+        errors.append(f"tier must be one of {sorted(VALID_TIERS)}")
+
+    if not _is_non_empty_str(spec.get("title")):
+        errors.append("title must be a non-empty string")
+
+    # Validate scope section
+    scope = spec.get("scope")
+    if not isinstance(scope, dict):
+        errors.append("scope must be an object")
+    else:
+        for field in ("problem", "simplest_viable_approach"):
+            if not _is_non_empty_str(scope.get(field)):
+                errors.append(f"scope.{field} must be a non-empty string")
+        for list_field in ("non_goals", "seams"):
+            items = scope.get(list_field)
+            if not isinstance(items, list) or not items or not all(_is_non_empty_str(x) for x in items):
+                errors.append(f"scope.{list_field} must be a non-empty list of strings")
+
+    # Validate acceptance criteria
+    acs = spec.get("acceptance_criteria")
+    ac_ids: set[str] = set()
+    has_non_happy = False
+    if not isinstance(acs, list) or not acs:
+        errors.append("acceptance_criteria must be a non-empty list")
+    else:
+        for idx, ac in enumerate(acs):
+            prefix = f"acceptance_criteria[{idx}]"
+            if not isinstance(ac, dict):
+                errors.append(f"{prefix} must be an object")
+                continue
+            ac_id = ac.get("id")
+            if not isinstance(ac_id, str) or not AC_ID_RE.match(ac_id):
+                errors.append(f"{prefix}.id must match ^AC-[0-9]+$")
+            elif ac_id in ac_ids:
+                errors.append(f"duplicate acceptance criterion id '{ac_id}'")
+            else:
+                ac_ids.add(ac_id)
+
+            stmt = ac.get("statement")
+            if not _is_non_empty_str(stmt) or len(stmt.strip()) < 12:
+                errors.append(f"{prefix}.statement must be a concrete observable statement (>= 12 chars)")
+            elif VAGUE_PHRASES_RE.match(stmt.strip()):
+                errors.append(f"{prefix}.statement is too vague ('{stmt.strip()}')")
+
+            kind = ac.get("kind")
+            if kind not in VALID_AC_KINDS:
+                errors.append(f"{prefix}.kind must be one of {sorted(VALID_AC_KINDS)}")
+            elif kind in ("edge_case", "invariant"):
+                has_non_happy = True
+
+            vtype = ac.get("verification_type")
+            if vtype not in VALID_VERIFICATION_TYPES:
+                errors.append(
+                    f"{prefix}.verification_type must be one of {sorted(VALID_VERIFICATION_TYPES)}"
+                )
+            elif vtype == "command":
+                if not _is_non_empty_str(ac.get("verify_command")):
+                    errors.append(f"{prefix} ({ac_id}) requires non-empty 'verify_command'")
+            else:
+                if not _is_non_empty_str(ac.get("evidence_prompt")):
+                    errors.append(
+                        f"{prefix} ({ac_id}) with verification_type '{vtype}' requires non-empty 'evidence_prompt'"
+                    )
+
+        if tier == "standard" and not has_non_happy:
+            errors.append(
+                "standard tier requires at least one 'edge_case' or 'invariant' acceptance criterion"
+            )
+
+    # Validate slices and 100% AC coverage
+    slices = spec.get("slices")
+    covered_acs: set[str] = set()
+    slice_ids: set[str] = set()
+    if not isinstance(slices, list) or not slices:
+        errors.append("slices must be a non-empty list")
+    else:
+        if tier == "small" and len(slices) != 1:
+            errors.append("small tier must contain exactly 1 slice (use tier 'standard' for multi-slice features)")
+        for idx, sl in enumerate(slices):
+            prefix = f"slices[{idx}]"
+            if not isinstance(sl, dict):
+                errors.append(f"{prefix} must be an object")
+                continue
+            sid = sl.get("id")
+            if not isinstance(sid, str) or not SLICE_ID_RE.match(sid):
+                errors.append(f"{prefix}.id must match ^SLICE-[0-9]+$")
+            elif sid in slice_ids:
+                errors.append(f"duplicate slice id '{sid}'")
+            else:
+                slice_ids.add(sid)
+
+            if not _is_non_empty_str(sl.get("title")):
+                errors.append(f"{prefix}.title must be a non-empty string")
+
+            sl_acs = sl.get("ac_ids")
+            if not isinstance(sl_acs, list) or not sl_acs:
+                errors.append(f"{prefix}.ac_ids must be a non-empty list")
+            else:
+                for ref in sl_acs:
+                    if ref not in ac_ids:
+                        errors.append(f"{prefix}.ac_ids references unknown AC '{ref}'")
+                    else:
+                        covered_acs.add(ref)
+
+            allowed = sl.get("allowed_paths")
+            if not isinstance(allowed, list) or not allowed or not all(_is_non_empty_str(p) for p in allowed):
+                errors.append(f"{prefix}.allowed_paths must be a non-empty list of paths/prefixes")
+
+            max_lines = sl.get("max_diff_lines", 500)
+            if not _is_strict_int(max_lines) or max_lines < 20 or max_lines > 1000:
+                errors.append(f"{prefix}.max_diff_lines must be an integer between 20 and 1000")
+
+            max_files = sl.get("max_files", 8)
+            if not _is_strict_int(max_files) or max_files < 1 or max_files > 25:
+                errors.append(f"{prefix}.max_files must be an integer between 1 and 25")
+
+    uncovered = sorted(ac_ids - covered_acs)
+    if uncovered:
+        errors.append(f"unmapped acceptance criteria not covered by any slice: {', '.join(uncovered)}")
+
+    # Deterministic anti-shortcut guard: reject 'small' tier when objective signals require 'standard'
+    if tier == "small" and isinstance(acs, list) and isinstance(slices, list):
+        escalation_reasons: list[str] = []
+        if len(acs) > SMALL_TIER_MAX_ACS:
+            escalation_reasons.append(f"{len(acs)} ACs (> {SMALL_TIER_MAX_ACS})")
+        all_allowed: list[str] = []
+        for sl in slices:
+            if not isinstance(sl, dict):
+                continue
+            max_lines = sl.get("max_diff_lines", 500)
+            if _is_strict_int(max_lines) and max_lines > SMALL_TIER_MAX_DIFF_LINES:
+                escalation_reasons.append(
+                    f"slice {sl.get('id')} max_diff_lines={max_lines} (> {SMALL_TIER_MAX_DIFF_LINES})"
+                )
+            allowed = sl.get("allowed_paths")
+            if isinstance(allowed, list):
+                all_allowed.extend(str(p) for p in allowed if isinstance(p, str))
+        risk_surfaces = detect_risk_surfaces(all_allowed)
+        if risk_surfaces:
+            escalation_reasons.append(
+                f"high-risk paths touched ({', '.join(sorted(risk_surfaces))})"
+            )
+        if escalation_reasons:
+            errors.append(
+                "tier 'small' rejected; escalate to tier 'standard' because: "
+                + "; ".join(escalation_reasons)
+            )
+
+    return errors
+
+
+def check_git_baseline(repo: Path, *, allow_dirty: bool = False) -> tuple[dict[str, Any], list[str]]:
+    """Inspect current git branch, HEAD SHA, cleanliness, and .harness gitignore status."""
+    errors: list[str] = []
+
+    def _git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    branch_proc = _git("rev-parse", "--abbrev-ref", "HEAD")
+    sha_proc = _git("rev-parse", "HEAD")
+    if branch_proc.returncode != 0 or sha_proc.returncode != 0:
+        return {}, ["target repo must be an initialized git repository with at least one commit"]
+
+    branch = branch_proc.stdout.strip()
+    baseline_sha = sha_proc.stdout.strip()
+
+    status_proc = _git("status", "--porcelain")
+    dirty_lines = [
+        line
+        for line in status_proc.stdout.splitlines()
+        if line.strip() and not line[3:].strip().startswith(".harness/")
+    ]
+    is_clean = len(dirty_lines) == 0
+    if not is_clean and not allow_dirty:
+        errors.append(
+            f"working tree is not clean ({len(dirty_lines)} uncommitted change(s)); "
+            "commit/stash first or pass --allow-dirty"
+        )
+
+    ignore_proc = _git("check-ignore", "-q", ".harness/features")
+    harness_gitignored = ignore_proc.returncode == 0
+
+    return (
+        {
+            "branch": branch,
+            "baseline_sha": baseline_sha,
+            "working_tree_clean": is_clean,
+            "harness_gitignored": harness_gitignored,
+        },
+        errors,
+    )
+
+
+def export_pr_context(spec: dict[str, Any], slice_id: str | None = None) -> dict[str, Any]:
+    """Export {title, description, acceptance_criteria} formatted for preflight.py --pr-context-file."""
+    ac_map = {ac["id"]: ac for ac in spec["acceptance_criteria"]}
+    if slice_id:
+        matching = [sl for sl in spec["slices"] if sl["id"] == slice_id]
+        if not matching:
+            raise ValueError(f"Unknown slice id '{slice_id}'")
+        sl = matching[0]
+        title = f"{spec['title']} ({sl['id']}: {sl['title']})"
+        ac_list = [f"{aid}: {ac_map[aid]['statement']}" for aid in sl["ac_ids"]]
+    else:
+        title = spec["title"]
+        ac_list = [f"{ac['id']}: {ac['statement']}" for ac in spec["acceptance_criteria"]]
+
+    scope = spec["scope"]
+    non_goals = "; ".join(scope["non_goals"])
+    description = (
+        f"Problem: {scope['problem']}\n"
+        f"Approach: {scope['simplest_viable_approach']}\n"
+        f"Non-goals: {non_goals}"
+    )
+    return {
+        "title": title,
+        "description": description,
+        "acceptance_criteria": ac_list,
+    }
+
+
+def build_initial_state(spec: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "slug": spec["slug"],
+        "tier": spec["tier"],
+        "branch": baseline["branch"],
+        "baseline_sha": baseline["baseline_sha"],
+        "current_slice_id": spec["slices"][0]["id"],
+        "slices": [
+            {
+                "id": sl["id"],
+                "status": "in_progress" if idx == 0 else "pending",
+                "retries": 0,
+                "commit_sha": None,
+                "last_failure": None,
+            }
+            for idx, sl in enumerate(spec["slices"])
+        ],
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Stage 1-3 deterministic spec validator, baseline checker, and pr-context exporter."
+    )
+    parser.add_argument("--spec", required=True, help="Path to feature spec.json")
+    parser.add_argument("--repo", default=".", help="Target repository path (default: .)")
+    parser.add_argument(
+        "--init-state",
+        help="Optional path to write initial state.json after verifying clean git baseline",
+    )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="Allow dirty working tree when running --init-state",
+    )
+    parser.add_argument(
+        "--export-pr-context",
+        help="Optional path to export pr-context JSON for preflight.py --pr-context-file",
+    )
+    parser.add_argument(
+        "--slice",
+        help="Optional slice ID (e.g., SLICE-1) when using --export-pr-context",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"spec_gate error: {exc}", file=sys.stderr)
+        return 1
+
+    errors = validate_spec(spec)
+    baseline: dict[str, Any] = {}
+    warnings: list[str] = []
+
+    if not errors and args.init_state:
+        baseline, baseline_errors = check_git_baseline(
+            Path(args.repo).resolve(), allow_dirty=args.allow_dirty
+        )
+        errors.extend(baseline_errors)
+        if baseline and not baseline.get("harness_gitignored"):
+            warnings.append(
+                "'.harness/' is not in .gitignore; consider adding '.harness/' so local feature state stays untracked."
+            )
+
+    if errors:
+        report = {
+            "schema_version": SCHEMA_VERSION,
+            "valid": False,
+            "errors": errors,
+            "warnings": warnings,
+        }
+        sys.stdout.write(json.dumps(report, indent=2) + "\n")
+        return 2
+
+    state_written: str | None = None
+    if args.init_state:
+        state_path = Path(args.init_state)
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_payload = build_initial_state(spec, baseline)
+        state_path.write_text(json.dumps(state_payload, indent=2) + "\n", encoding="utf-8")
+        state_written = str(state_path)
+
+    pr_context_written: str | None = None
+    if args.export_pr_context:
+        try:
+            ctx = export_pr_context(spec, slice_id=args.slice)
+        except ValueError as exc:
+            print(f"spec_gate error: {exc}", file=sys.stderr)
+            return 1
+        ctx_path = Path(args.export_pr_context)
+        ctx_path.parent.mkdir(parents=True, exist_ok=True)
+        ctx_path.write_text(json.dumps(ctx, indent=2) + "\n", encoding="utf-8")
+        pr_context_written = str(ctx_path)
+
+    report = {
+        "schema_version": SCHEMA_VERSION,
+        "valid": True,
+        "slug": spec["slug"],
+        "tier": spec["tier"],
+        "ac_count": len(spec["acceptance_criteria"]),
+        "slice_count": len(spec["slices"]),
+        "baseline": baseline or None,
+        "state_path": state_written,
+        "pr_context_path": pr_context_written,
+        "warnings": warnings,
+    }
+    sys.stdout.write(json.dumps(report, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

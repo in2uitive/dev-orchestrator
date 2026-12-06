@@ -1,0 +1,90 @@
+[
+  {
+    "schema_version": "1.0",
+    "skill_name": "edge-case-and-invariant-review",
+    "status": "issues_found",
+    "findings": [
+      {
+        "id": "EDGE-01",
+        "severity": "blocking",
+        "confidence": 0.94,
+        "file": "src/billing/webhook.py",
+        "line_range": [22, 26],
+        "symbol": "handle_checkout_webhook",
+        "title": "Check-then-act race allows duplicate charges under concurrent webhooks",
+        "evidence": "Checks `store.exists(key)` at line 22 before calling `charger.charge(...)` and `store.put(key, ...)` at lines 25-26 without an atomic reservation lock.",
+        "recommended_action": "Atomically reserve the idempotency key (e.g., `SET NX` or DB unique constraint) before invoking `charger.charge()`.",
+        "teammate_phrasing": "If two identical webhooks arrive concurrently before `store.put(key)` finishes, could both pass `store.exists(key)` and trigger a double charge? An atomic reserve/unique-constraint lock before charging might prevent that."
+      },
+      {
+        "id": "EDGE-02",
+        "severity": "suggestion",
+        "confidence": 0.72,
+        "file": "src/billing/webhook.py",
+        "line_range": [25, 26],
+        "symbol": "handle_checkout_webhook",
+        "title": "Uncaught charger error leaves no explicit retry signal",
+        "evidence": "Calls `charger.charge(...)` directly without distinguishing transient network errors from permanent card declines.",
+        "recommended_action": "Map transient errors to 503 and permanent errors to 4xx while releasing any pending idempotency lock.",
+        "teammate_phrasing": "How should transient vs. permanent errors from `charger.charge()` behave here—do we want callers to retry on 5xx?"
+      }
+    ]
+  },
+  {
+    "schema_version": "1.0",
+    "skill_name": "spec-alignment-review",
+    "status": "issues_found",
+    "findings": [
+      {
+        "id": "SPEC-01",
+        "severity": "suggestion",
+        "confidence": 0.88,
+        "file": "src/billing/webhook.py",
+        "line_range": [23, 27],
+        "symbol": "handle_checkout_webhook",
+        "title": "Missing 24h TTL on idempotency key storage",
+        "evidence": "`store.put(key, result['charge_id'])` does not pass a 24h expiry matching the acceptance criterion.",
+        "recommended_action": "Pass an explicit 24h TTL when calling `store.put(...)`.",
+        "teammate_phrasing": "The acceptance criteria mention a 24h deduplication window—does `store.put` already default to 24h, or should we pass the TTL explicitly here?"
+      }
+    ]
+  },
+  {
+    "schema_version": "1.0",
+    "skill_name": "readability-review",
+    "status": "issues_found",
+    "findings": [
+      {
+        "id": "READ-01",
+        "severity": "nit",
+        "confidence": 0.91,
+        "file": "src/billing/webhook.py",
+        "line_range": [18, 20],
+        "symbol": "handle_checkout_webhook",
+        "title": "Consider a clearer local variable name than `key`",
+        "evidence": "`key` is generic in a billing handler that also touches customer and charge IDs.",
+        "recommended_action": "Rename `key` to `idempotency_key`.",
+        "teammate_phrasing": "Optional nit: renaming `key` to `idempotency_key` might make this slightly quicker to scan."
+      }
+    ]
+  },
+  {
+    "schema_version": "1.0",
+    "skill_name": "test-integrity-review",
+    "status": "issues_found",
+    "findings": [
+      {
+        "id": "TEST-01",
+        "severity": "suggestion",
+        "confidence": 0.90,
+        "file": "tests/billing/test_webhook.py",
+        "line_range": [13, 17],
+        "symbol": "test_checkout_webhook_duplicate",
+        "title": "Duplicate webhook test does not assert charger was never called",
+        "evidence": "`test_checkout_webhook_duplicate` only checks `res['status'] == 200` and never verifies `charger` recorded zero calls.",
+        "recommended_action": "Add `assert charger.call_count == 0` so the test actually proves re-charging was prevented.",
+        "teammate_phrasing": "Would it be worth asserting `charger.call_count == 0` in `test_checkout_webhook_duplicate` so the test catches accidental re-charging even if status stays 200?"
+      }
+    ]
+  }
+]

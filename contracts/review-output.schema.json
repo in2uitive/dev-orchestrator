@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dev-orchestrator.local/contracts/review-output.schema.json",
+  "title": "ReviewOutput",
+  "description": "Standardized deterministic output contract emitted by every atomic code review skill.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "skill_name", "status", "findings"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "skill_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["pass", "issues_found", "not_applicable"]
+    },
+    "summary": {
+      "type": "string",
+      "description": "Optional one-line note when status is pass or not_applicable."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "confidence",
+          "file",
+          "line_range",
+          "title",
+          "evidence",
+          "recommended_action",
+          "teammate_phrasing"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Stable skill-local identifier such as READ-01 or EDGE-02."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["blocking", "suggestion", "nit"]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Repo-relative path matching an entry in diff_scope.changed_files."
+          },
+          "line_range": {
+            "type": "array",
+            "prefixItems": [
+              { "type": "integer", "minimum": 1 },
+              { "type": "integer", "minimum": 1 }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Inclusive [start_line, end_line] in the new file, grounded in diff_scope.file_line_ranges."
+          },
+          "symbol": {
+            "type": ["string", "null"],
+            "description": "Function, class, or method name when applicable."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concrete reference to code, logic, or test behavior visible in the diff."
+          },
+          "recommended_action": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Direct, concrete fix instruction used in self-PR mode."
+          },
+          "teammate_phrasing": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Collaborative question or trade-off framing used in teammate-PR mode."
+          }
+        }
+      }
+    }
+  }
+}

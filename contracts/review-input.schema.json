@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dev-orchestrator.local/contracts/review-input.schema.json",
+  "title": "ReviewInput",
+  "description": "Shared deterministic input payload passed from Layer 1 (preflight) into every atomic code review skill.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "author_mode",
+    "pr_context",
+    "deterministic_checks",
+    "diff_scope"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "author_mode": {
+      "type": "string",
+      "enum": ["self", "teammate"],
+      "description": "Controls review posture, thresholds, and phrasing in Layer 3 synthesis."
+    },
+    "pr_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "description", "acceptance_criteria"],
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "acceptance_criteria": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "pr_number": { "type": "integer", "minimum": 1 },
+        "pr_url": { "type": "string" },
+        "author": { "type": "string" }
+      }
+    },
+    "deterministic_checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["all_passed", "skipped", "checks"],
+      "properties": {
+        "all_passed": { "type": "boolean" },
+        "skipped": { "type": "boolean" },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "command", "passed", "exit_code", "output_summary"],
+            "properties": {
+              "name": { "type": "string" },
+              "command": { "type": "string" },
+              "passed": { "type": "boolean" },
+              "exit_code": { "type": "integer" },
+              "output_summary": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "diff_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base_ref",
+        "head_ref",
+        "changed_files",
+        "file_line_ranges",
+        "recommended_skills",
+        "unified_diff"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["branch", "working", "staged", "unstaged", "pr", "patch"],
+          "description": "How the diff was extracted (committed branch, working tree + untracked, staged, unstaged, GitHub PR via gh, or explicit patch file)."
+        },
+        "base_ref": { "type": "string" },
+        "head_ref": { "type": "string" },
+        "changed_files": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "file_line_ranges": {
+          "type": "object",
+          "description": "Map of file path -> list of [start_line, end_line] ranges present in the unified diff hunks (new-file coordinates).",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                { "type": "integer", "minimum": 1 },
+                { "type": "integer", "minimum": 1 }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "recommended_skills": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "standards_files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Detected repo-root engineering standards docs (e.g., AGENTS.md, CLAUDE.md) for repo-conventions-review."
+        },
+        "complexity_warnings": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Optional deterministic structural complexity warnings forwarded from slice_guard.py into readability-review."
+        },
+        "skipped_files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "reason"],
+            "properties": {
+              "file": { "type": "string" },
+              "reason": { "type": "string" }
+            }
+          }
+        },
+        "total_diff_lines": { "type": "integer", "minimum": 0 },
+        "approx_tokens": { "type": "integer", "minimum": 0 },
+        "budget_exceeded": { "type": "boolean" },
+        "unified_diff": { "type": "string" }
+      }
+    }
+  }
+}
