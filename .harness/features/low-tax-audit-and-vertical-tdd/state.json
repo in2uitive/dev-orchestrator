@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "slug": "low-tax-audit-and-vertical-tdd",
+  "tier": "standard",
+  "branch": "main",
+  "baseline_sha": "5a7e833a925ec64ce7649667a03420e00ec902f7",
+  "current_slice_id": "SLICE-2",
+  "slices": [
+    {
+      "id": "SLICE-1",
+      "status": "committed",
+      "retries": 0,
+      "commit_sha": "0763a4a6531e144d155580ed7b57fec4d821a473",
+      "last_failure": null
+    },
+    {
+      "id": "SLICE-2",
+      "status": "in_progress",
+      "retries": 0,
+      "commit_sha": null,
+      "last_failure": null
+    }
+  ]
+}
