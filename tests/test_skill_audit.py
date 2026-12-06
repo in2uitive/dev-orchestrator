@@ -242,6 +242,22 @@ class TestSkillStaticAudit(unittest.TestCase):
             )
             self.assertEqual(test_proc.returncode, 0, test_proc.stderr)
 
+    def test_no_hardcoded_local_user_paths(self) -> None:
+        pattern = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\)")
+        targets = [
+            ROOT / "README.md",
+            *sorted((ROOT / "evals").glob("*")),
+            *sorted(SKILLS_DIR.glob("*/SKILL.md")),
+        ]
+        for path in targets:
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(
+                pattern.search(text),
+                f"{path.relative_to(ROOT)} contains a hardcoded local user path",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

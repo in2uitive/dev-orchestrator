@@ -26,7 +26,7 @@ Prove empirically that the active slice actually satisfies **every** acceptance 
    - Never self-confirm a `manual` AC. Ask the user to verify the behavior described in `evidence_prompt` and wait for explicit confirmation before passing `--manual-confirmed <AC-ID>`.
 3. **Run Deterministic Default-FAIL Gate (`verify_gate.py`):**
    ```bash
-   PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator}"
+   PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"
    python3 "$PLUGIN_ROOT/skills/build-feature/scripts/verify_gate.py" \
      --spec .harness/features/<slug>/spec.json \
      --slice <SLICE-N> \

@@ -4,9 +4,9 @@ Use this 3-scenario checklist to verify that the LLM **actually obeys** the dete
 
 ## Setup (Zero Tokens)
 ```bash
-python3 /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator/evals/setup_sandbox.py --force
+python3 /path/to/dev-orchestrator/evals/setup_sandbox.py --force
 cd /tmp/dev-orchestrator-sandbox
-claude --plugin-dir /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator
+claude --plugin-dir /path/to/dev-orchestrator
 ```
 Switch to `/model sonnet` and run `/clear` between scenarios.
 

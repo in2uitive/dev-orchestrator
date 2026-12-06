@@ -4,7 +4,7 @@
 Usage:
   python3 evals/setup_sandbox.py --dir /tmp/dev-orchestrator-sandbox
   cd /tmp/dev-orchestrator-sandbox
-  claude --plugin-dir /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator
+  claude --plugin-dir /path/to/dev-orchestrator
 """
 
 from __future__ import annotations
@@ -118,10 +118,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"setup_sandbox error: {exc}", file=sys.stderr)
         return 1
 
+    repo_root = Path(__file__).resolve().parent.parent
     print(f"Sandbox ready at: {path}")
     print("Next steps:")
     print(f"  cd {path}")
-    print("  claude --plugin-dir /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator")
+    print(f"  claude --plugin-dir {repo_root}")
     print("  # Use /model sonnet and run scenarios from evals/AUDIT_CHECKLIST.md")
     return 0
 

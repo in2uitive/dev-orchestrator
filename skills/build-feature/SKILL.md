@@ -6,7 +6,7 @@ description: Use when the user wants to build or resume a multi-step feature end
 # Build Feature (Solo-Developer Meta-System)
 
 ## Plugin Root & CLI Rule
-Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator}"`. Treat all gate scripts as **black-box CLIs**—never read their source code.
+Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"`. Treat all gate scripts as **black-box CLIs**—never read their source code.
 
 ## Auto-Tier & Resume
 - **Auto-tier (`small` vs `standard`):** Selected automatically by `spec-to-ac` and enforced by `spec_gate.py` (`> 1` slice, `> 4` ACs, `max_diff_lines > 500`, or high-risk paths force `standard`).
@@ -33,7 +33,7 @@ Run `$PLUGIN_ROOT/skills/verify-ac/SKILL.md` and `$PLUGIN_ROOT/skills/build-feat
 ### Stage 5b: Grounded Self-Review (Reuses `pr-review`)
 1. Export slice PR context:
    ```bash
-   PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator}"
+   PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"
    python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
      --spec .harness/features/<slug>/spec.json --slice <SLICE-N> \
      --export-pr-context .harness/features/<slug>/pr-context-<SLICE-N>.json

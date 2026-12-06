@@ -1,5 +1,7 @@
 # dev-orchestrator
 
+[![CI](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml)
+
 A modular, deterministic, **token-bounded** engineering harness built on the open **`agentskills.io` (`SKILL.md`)** standard, packaged natively as a **Claude Code plugin** (`.claude-plugin/plugin.json`), with language-neutral **JSON Schema contracts** and zero-dependency **Python 3** CLI scripts.
 
 Houses **two composable meta-systems** built from reusable atomic skills:
@@ -48,7 +50,7 @@ skills/
 From any target repository:
 
 ```bash
-claude --plugin-dir /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator
+claude --plugin-dir /path/to/dev-orchestrator
 ```
 
 - Start a solo feature: `/dev-orchestrator:build-feature` (supports `small` vs `standard` tier and `--resume <slug>` after `/clear`)
@@ -57,7 +59,7 @@ claude --plugin-dir /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestr
 
 ### Or symlink globally for all repos
 ```bash
-ln -s /Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator ~/.claude/skills/dev-orchestrator
+ln -s /path/to/dev-orchestrator ~/.claude/skills/dev-orchestrator
 ```
 
 ## Feature Artifacts & Git Hygiene

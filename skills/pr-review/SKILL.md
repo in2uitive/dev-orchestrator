@@ -6,7 +6,7 @@ description: Orchestrate a deterministic, token-bounded code review across local
 # PR & Local Change Review Orchestrator
 
 ## Plugin Root
-Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator}"`.
+Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"`.
 
 ## Hard Rules (Non-Negotiable)
 1. **Black-box CLIs:** NEVER read `preflight.py` or `synthesize.py` source code, build scratch git repos, or improvise manual `git diff` workarounds.
@@ -24,7 +24,7 @@ Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/
 Run against local work (`--scope working` defaults to `--base HEAD`; use `--scope branch --base main` for a full branch, `--paths <dir>` / `--ignore <glob>` to narrow, `--skip-checks` when checks already ran) **or** a GitHub PR (`--pr <num>`, defaults to `--mode teammate` and skips local checks):
 
 ```bash
-PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-/Users/heeyoungkwon/.gemini/antigravity/scratch/dev-orchestrator}"
+PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"
 
 # Local uncommitted / branch review:
 python3 "$PLUGIN_ROOT/skills/pr-review/scripts/preflight.py" \
