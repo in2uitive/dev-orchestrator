@@ -6,8 +6,8 @@
 A modular, deterministic, **token-bounded** engineering harness built on the open **`agentskills.io` (`SKILL.md`)** standard, packaged natively as a **Claude Code plugin** (`.claude-plugin/plugin.json`), with language-neutral **JSON Schema contracts** and zero-dependency **Python 3** CLI scripts.
 
 Houses **three composable meta-systems** built from reusable atomic skills:
-1. **`pr-review`** — Multi-lens, grounded code review for local changes, local branches, and teammates' GitHub PRs (`--pr <num>`).
-2. **`build-feature`** — End-to-end solo-developer feature loop: `Scope/AC/Slices → Per-Slice TDD + Atomicity/Complexity Guardrails → Default-FAIL AC Evaluation → Grounded pr-review → Risk-Triggered Release & Guardrail Promotion`.
+1. **`build-feature`** — End-to-end solo-developer feature loop: `Scope/AC/Slices → Per-Slice TDD + Atomicity/Complexity Guardrails → Default-FAIL AC Evaluation → Grounded pr-review → Risk-Triggered Release & Guardrail Promotion`.
+2. **`pr-review`** — Multi-lens, grounded code review for local changes, local branches, and teammates' GitHub PRs (`--pr <num>`).
 3. **`fix-bug`** — Root-cause debug loop: `Mandatory Failing Repro Lock (repro_gate.py) → Tight Blast-Radius Fix (slice_guard.py) → Regression Proof (verify_gate.py) → Grounded pr-review → 1-Screen Audit Brief`.
 
 ## How It Works
@@ -28,15 +28,15 @@ shared/                                        Shared Python primitives (git_dif
 evals/                                         Sandbox setup & 3-scenario behavioral audit checklist
 hooks/pre_pr_gate.py                           Layer 0 deterministic pre-PR hard gate (exit 2)
 skills/
-  ├── build-feature/                           Meta-System #2: Solo-developer feature loop
+  ├── build-feature/                           Meta-System #1: Solo-developer feature loop
   │   ├── SKILL.md
   │   └── scripts/ (spec_gate.py, slice_guard.py, verify_gate.py, audit_brief.py, release_gate.py)
+  ├── pr-review/                               Meta-System #2: Deterministic PR & local review
+  │   ├── SKILL.md
+  │   └── scripts/ (preflight.py, synthesize.py)
   ├── fix-bug/                                 Meta-System #3: Root-cause bug-fix loop
   │   ├── SKILL.md
   │   └── scripts/ (repro_gate.py)
-  ├── pr-review/                               Meta-System #1: Deterministic PR & local review
-  │   ├── SKILL.md
-  │   └── scripts/ (preflight.py, synthesize.py)
   ├── spec-to-ac/                              Atomic: Scope, ACs, and vertical slice planner
   ├── tdd-slice/                               Atomic: Test-first slice builder + de-slop pass
   ├── verify-ac/                               Atomic: Default-FAIL runtime/command AC evaluator

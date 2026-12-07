@@ -208,8 +208,8 @@
     <text x="776" y="37.5" class="pill-text mono" fill="#a78bfa">ACTIVE: 6/6 GATE #2</text>
   </g>
 
-  <!-- Meta-System #2 Header + Dedicated Loop-Back Lane -->
-  <text x="26" y="74" class="sec-label">META-SYSTEM #2 · /build-feature (SOLO FEATURE LOOP)</text>
+  <!-- Meta-System #1 Header + Dedicated Loop-Back Lane -->
+  <text x="26" y="74" class="sec-label">META-SYSTEM #1 · /build-feature (SOLO FEATURE LOOP)</text>
   <path class="loop-line" d="M 830 106 L 830 89 L 358 89 L 358 104" marker-end="url(#arr-muted)"/>
   <rect x="500" y="80" width="188" height="17" rx="4" fill="#0d1117"/>
   <text x="508" y="92" class="mono" font-size="9.5" fill="#94a3b8">Next slice: /clear → --resume</text>
@@ -259,9 +259,9 @@
   <text x="738" y="192" class="bullet">• 1-click commit approval</text>
   <text x="738" y="210" class="bullet">• Risk-triggered rollback</text>
 
-  <!-- Meta-System #1 Container: pr-review -->
+  <!-- Meta-System #2 Container: pr-review -->
   <rect x="24" y="272" width="912" height="194" rx="12" fill="#131926" stroke="#334155" stroke-width="1.5"/>
-  <text x="42" y="295" class="sec-label" fill="#a5b4fc">META-SYSTEM #1 · /pr-review (STAGE 5b SELF-REVIEW OR STANDALONE)</text>
+  <text x="42" y="295" class="sec-label" fill="#a5b4fc">META-SYSTEM #2 · /pr-review (STAGE 5b SELF-REVIEW OR STANDALONE)</text>
   <rect x="488" y="281" width="276" height="20" rx="10" fill="#1e1b4b" stroke="#4f46e5"/>
   <text x="500" y="294.5" class="mono" font-size="9.5" fill="#c7d2fe">Standalone: --scope working | branch | --pr</text>
 

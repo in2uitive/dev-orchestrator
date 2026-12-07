@@ -1,4 +1,4 @@
-"""Deterministic test suite for Meta-System #2 (build-feature gates)."""
+"""Deterministic test suite for Meta-System #1 (build-feature gates)."""
 
 from __future__ import annotations
 
