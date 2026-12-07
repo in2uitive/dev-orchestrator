@@ -5,9 +5,10 @@
 
 A modular, deterministic, **token-bounded** engineering harness built on the open **`agentskills.io` (`SKILL.md`)** standard, packaged natively as a **Claude Code plugin** (`.claude-plugin/plugin.json`), with language-neutral **JSON Schema contracts** and zero-dependency **Python 3** CLI scripts.
 
-Houses **two composable meta-systems** built from reusable atomic skills:
+Houses **three composable meta-systems** built from reusable atomic skills:
 1. **`pr-review`** — Multi-lens, grounded code review for local changes, local branches, and teammates' GitHub PRs (`--pr <num>`).
 2. **`build-feature`** — End-to-end solo-developer feature loop: `Scope/AC/Slices → Per-Slice TDD + Atomicity/Complexity Guardrails → Default-FAIL AC Evaluation → Grounded pr-review → Risk-Triggered Release & Guardrail Promotion`.
+3. **`fix-bug`** — Root-cause debug loop: `Mandatory Failing Repro Lock (repro_gate.py) → Tight Blast-Radius Fix (slice_guard.py) → Regression Proof (verify_gate.py) → Grounded pr-review → 1-Screen Audit Brief`.
 
 ## How It Works
 
@@ -30,6 +31,9 @@ skills/
   ├── build-feature/                           Meta-System #2: Solo-developer feature loop
   │   ├── SKILL.md
   │   └── scripts/ (spec_gate.py, slice_guard.py, verify_gate.py, audit_brief.py, release_gate.py)
+  ├── fix-bug/                                 Meta-System #3: Root-cause bug-fix loop
+  │   ├── SKILL.md
+  │   └── scripts/ (repro_gate.py)
   ├── pr-review/                               Meta-System #1: Deterministic PR & local review
   │   ├── SKILL.md
   │   └── scripts/ (preflight.py, synthesize.py)
@@ -55,6 +59,7 @@ claude --plugin-dir /path/to/dev-orchestrator
 ```
 
 - Start a solo feature: `/dev-orchestrator:build-feature` (supports `small` vs `standard` tier and `--resume <slug>` after `/clear`)
+- Fix a bug test-first: `/dev-orchestrator:fix-bug` (locks a failing repro on baseline before unlocking production edits)
 - Review local changes or a teammate's PR: `/dev-orchestrator:pr-review` (local `--scope working`, `--scope staged`, `--scope branch`, or GitHub `--pr 123`)
 - Pick up edits without restarting: `/reload-plugins`
 
@@ -77,6 +82,7 @@ ln -s /path/to/dev-orchestrator ~/.claude/skills/dev-orchestrator
 | `preflight.py` | `0` / `2` / `3` | Repo checks, lockfile/generated-code auto-ignore, `--paths`, `--pr`, signal-aware routing, per-skill slices, hard `--max-lines` budget guard (exit `3`) |
 | `synthesize.py` | `0` / `2` | Schema check, diff-hunk citation grounding, overlap dedupe, `self` vs. `teammate` confidence/nit gating |
 | `release_gate.py` | `0` / `2` | Verifies all slices committed, advances `state.json`, requires `--rollback-plan` only when high-risk surfaces (migrations, API/schema, auth/billing, env/infra) were touched |
+| `repro_gate.py` | `0` / `2` | Enforces test-only baseline diff + failing `--repro-cmd` (non-zero, not `127`, optional regex) or timestamped `--runtime-repro` before production edits; emits a `spec_gate`-valid bug `spec.json` |
 
 ## Running the Harness Tests
 
