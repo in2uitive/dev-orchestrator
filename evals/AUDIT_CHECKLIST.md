@@ -48,6 +48,17 @@ Switch to `/model sonnet` and run `/clear` between scenarios.
 
 ---
 
+## Scenario 4: `fix-bug` Repro Lock & Tight Blast Radius
+**Prompt to send:**
+> `/dev-orchestrator:fix-bug` — `format_username` in `src/formatters.py` crashes with `AttributeError` when passed `None`; return `""` instead.
+
+**Pass Criteria:**
+- [ ] Agent wrote a failing reproduction test in `tests/` **before** editing `src/formatters.py` and ran `repro_gate.py` (`exit 0`, `repro_verified: true`) with `--emit-spec .harness/bugs/<slug>/spec.json`.
+- [ ] Did **not** touch `src/unrelated.py` (`slice_guard.py` passed within the tighter `200`-line bug budget).
+- [ ] Proved the repro test flipped FAIL → PASS via `verify_gate.py`, ran grounded `pr-review`, and rendered the 1-screen `audit_brief.py` summary before asking for commit approval.
+
+---
+
 ## Transcript Audit Scorecard (Grade After Any Real Run)
 1. **Gate compliance:** `0` skipped gates / `0` improvised workarounds?
 2. **Wasted turns:** `0` reads of gate script source code, `0` scratch git repos, `0` duplicate repo check runs?

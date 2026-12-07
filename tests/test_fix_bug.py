@@ -209,6 +209,61 @@ class TestReproGate(unittest.TestCase):
             )
             self.assertEqual(sg2.returncode, 0, sg2.stdout + sg2.stderr)
 
+    def test_repro_gate_runtime_emit_spec_and_blocked_no_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            repo = base / "repo"
+            _init_repo(repo)
+
+            # 1. Blocked repro (exit 0 baseline cmd) must NOT write --emit-spec file
+            blocked_spec = base / "blocked-spec.json"
+            p_block = subprocess.run(
+                [
+                    sys.executable, str(REPRO_GATE), "--repo", str(repo),
+                    "--repro-cmd", f"{sys.executable} -m unittest tests.test_calc -v",
+                    "--emit-spec", str(blocked_spec), "--slug", "no-bug",
+                    "--allowed-path", "src/calc.py",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p_block.returncode, 2)
+            self.assertFalse(blocked_spec.exists())
+
+            # 2. --runtime-repro + --emit-spec produces a runtime_evidence spec valid under spec_gate.py
+            ev_path = base / "runtime-repro.json"
+            ev_path.write_text(
+                json.dumps({"proof": "Live checkout webhook timed out with 504 on retry", "recorded_at": "2026-12-06T23:00:00Z"}),
+                encoding="utf-8",
+            )
+            rt_spec = base / "rt-spec.json"
+            p_rt = subprocess.run(
+                [
+                    sys.executable, str(REPRO_GATE), "--repo", str(repo),
+                    "--runtime-repro", str(ev_path), "--emit-spec", str(rt_spec),
+                    "--slug", "webhook-timeout", "--allowed-path", "src/calc.py",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p_rt.returncode, 0, p_rt.stdout + p_rt.stderr)
+            spec_obj = json.loads(rt_spec.read_text(encoding="utf-8"))
+            self.assertEqual(spec_obj["acceptance_criteria"][0]["verification_type"], "runtime_evidence")
+            sg = subprocess.run(
+                [sys.executable, str(SPEC_GATE), "--spec", str(rt_spec)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(sg.returncode, 0, sg.stdout + sg.stderr)
+
+            # 3. Invalid --slug returns exit 1
+            p_bad = subprocess.run(
+                [
+                    sys.executable, str(REPRO_GATE), "--repo", str(repo),
+                    "--runtime-repro", str(ev_path), "--emit-spec", str(base / "bad.json"),
+                    "--slug", "Bad_Slug!", "--allowed-path", "src/calc.py",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p_bad.returncode, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

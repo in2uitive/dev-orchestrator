@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 584" width="960" height="584" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 638" width="960" height="638" role="img" aria-labelledby="title desc">
   <title id="title">dev-orchestrator — Animated Skill &amp; Gate Workflow</title>
-  <desc id="desc">Animated overview of the build-feature 6-stage loop and reusable pr-review 3-layer multi-lens pipeline.</desc>
+  <desc id="desc">Animated overview of the three composable meta-systems: build-feature, pr-review, and fix-bug.</desc>
 
   <defs>
     <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
@@ -29,6 +29,9 @@
     <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M1,1 L9,5 L1,9 Z" fill="#a78bfa"/>
     </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#fb7185"/>
+    </marker>
     <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
       <path d="M1,1 L9,5 L1,9 Z" fill="#64748b"/>
     </marker>
@@ -54,6 +57,7 @@
     .lens-sig { fill: #172033; stroke: #475569; stroke-width: 1; stroke-dasharray: 3 2; rx: 5; }
     .lens-text { fill: #e2e8f0; font-size: 9.5px; font-weight: 600; }
     .lens-sub { fill: #94a3b8; font-size: 8.8px; font-weight: 600; }
+    .mini-box { fill: #161b22; stroke-width: 1.2; rx: 6; }
     .flow-line { fill: none; stroke-width: 2; stroke-dasharray: 6 5; animation: dash-flow 1.2s linear infinite; }
     .loop-line { fill: none; stroke: #475569; stroke-width: 1.4; stroke-dasharray: 5 4; animation: dash-flow 2.4s linear infinite; }
 
@@ -64,6 +68,7 @@
     .p4 { animation: glow-indigo-a 15s infinite; }
     .p5 { animation: glow-indigo-b 15s infinite; }
     .p6 { animation: glow-violet 15s infinite; }
+    .p-fix { animation: glow-rose 15s infinite; }
 
     .step-1 { opacity: 0; animation: show-1 15s infinite; }
     .step-2 { opacity: 0; animation: show-2 15s infinite; }
@@ -119,6 +124,11 @@
       83%, 99% { stroke: #a78bfa; stroke-width: 2.4; fill: #1f1936; }
       100% { stroke: #30363d; stroke-width: 1.5; fill: #161b22; }
     }
+    @keyframes glow-rose {
+      0%, 16% { stroke: #4c2c3d; }
+      17%, 32% { stroke: #fb7185; }
+      34%, 100% { stroke: #4c2c3d; }
+    }
 
     @keyframes lens-hi-1 {
       0%, 65% { stroke: #6366f1; fill: #1e293b; }
@@ -163,13 +173,13 @@
   </style>
 
   <!-- Outer Card Canvas -->
-  <rect x="2" y="2" width="956" height="580" rx="14" fill="url(#bg-grad)" stroke="#30363d" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="634" rx="14" fill="url(#bg-grad)" stroke="#30363d" stroke-width="2"/>
 
   <!-- Header -->
   <text x="26" y="34" class="title">dev-orchestrator</text>
   <rect x="188" y="18" width="214" height="22" rx="11" fill="#1e293b" stroke="#334155"/>
   <text x="202" y="32.5" class="pill-text mono" fill="#38bdf8">TOKEN-BOUNDED · DETERMINISTIC</text>
-  <text x="26" y="54" class="subtitle">Two composable meta-systems built from atomic SKILL.md modules + zero-dependency Python gate scripts</text>
+  <text x="26" y="54" class="subtitle">Three composable meta-systems built from atomic SKILL.md modules + zero-dependency Python gate scripts</text>
 
   <!-- Live Phase Badge (Top Right) -->
   <rect x="748" y="18" width="188" height="32" rx="8" fill="#161b22" stroke="#334155"/>
@@ -318,27 +328,52 @@
   <text x="704" y="412" class="bullet">• Overlap deduplication</text>
   <text x="704" y="430" class="bullet">• self vs teammate gating</text>
 
+  <!-- Meta-System #3 Strip: fix-bug -->
+  <rect x="24" y="478" width="912" height="50" rx="10" fill="#171421" stroke="#4c2c3d" stroke-width="1.5" class="p-fix"/>
+  <rect x="36" y="494" width="160" height="18" rx="4" fill="#3d1726"/>
+  <text x="44" y="506.5" class="pill-text mono" fill="#fb7185">META-SYSTEM #3 · /fix-bug</text>
+
+  <rect x="208" y="490" width="206" height="26" class="mini-box" stroke="#fb7185"/>
+  <text x="218" y="506.5" class="lens-text mono" fill="#fda4af">repro_gate.py (failing lock)</text>
+  <line x1="414" y1="503" x2="430" y2="503" class="flow-line" stroke="#fb7185" marker-end="url(#arr-rose)"/>
+
+  <rect x="434" y="490" width="156" height="26" class="mini-box" stroke="#f59e0b"/>
+  <text x="444" y="506.5" class="lens-text mono" fill="#fcd34d">slice_guard (≤200L)</text>
+  <line x1="590" y1="503" x2="606" y2="503" class="flow-line" stroke="#f59e0b" marker-end="url(#arr-amber)"/>
+
+  <rect x="610" y="490" width="98" height="26" class="mini-box" stroke="#34d399"/>
+  <text x="620" y="506.5" class="lens-text mono" fill="#6ee7b7">verify_gate</text>
+  <line x1="708" y1="503" x2="724" y2="503" class="flow-line" stroke="#34d399" marker-end="url(#arr-emerald)"/>
+
+  <rect x="728" y="490" width="82" height="26" class="mini-box" stroke="#818cf8"/>
+  <text x="738" y="506.5" class="lens-text mono" fill="#c7d2fe">pr-review</text>
+  <line x1="810" y1="503" x2="826" y2="503" class="flow-line" stroke="#818cf8" marker-end="url(#arr-indigo)"/>
+
+  <rect x="830" y="490" width="94" height="26" class="mini-box" stroke="#a78bfa"/>
+  <text x="840" y="506.5" class="lens-text mono" fill="#ddd6fe">audit_brief</text>
+
   <!-- Bottom Live Walkthrough Strip -->
-  <rect x="24" y="482" width="912" height="82" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.25"/>
-  <text x="42" y="502" class="sec-label" fill="#94a3b8">LIVE WALKTHROUGH (15s LOOP)</text>
+  <rect x="24" y="540" width="912" height="82" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.25"/>
+  <text x="42" y="560" class="sec-label" fill="#94a3b8">LIVE WALKTHROUGH (15s LOOP)</text>
 
   <!-- Rotating Walkthrough Explanations -->
-  <text x="42" y="523" class="mono step-1" font-size="11" fill="#e2e8f0">1/6  Spec &amp; Lock: spec-to-ac grills edge cases; spec_gate.py enforces runnable vertical slices → Human Gate #1.</text>
-  <text x="42" y="523" class="mono step-2" font-size="11" fill="#e2e8f0">2/6  Vertical TDD: tdd-slice writes 1 failing test → minimal green code → De-Slop; slice_guard.py caps diff &amp; retries.</text>
-  <text x="42" y="523" class="mono step-3" font-size="11" fill="#e2e8f0">3/6  Default-FAIL Verify: verify_gate.py runs command/runtime ACs; blocks review until every slice AC proves PASS.</text>
-  <text x="42" y="523" class="mono step-4" font-size="11" fill="#e2e8f0">4/6  Pre-Flight: preflight.py ignores lockfiles/generated code, routes signal-triggered lenses, enforces token budget.</text>
-  <text x="42" y="523" class="mono step-5" font-size="11" fill="#e2e8f0">5/6  Grounded Lenses: atomic skills return JSON; synthesize.py verifies diff-hunk citations, dedupes &amp; gates noise.</text>
-  <text x="42" y="523" class="mono step-6" font-size="11" fill="#e2e8f0">6/6  Audit &amp; Release: audit_brief.py renders 1-screen brief + top-3 Attention Map → commit, /clear, release_gate.py.</text>
+  <text x="42" y="581" class="mono step-1" font-size="11" fill="#e2e8f0">1/6  Spec &amp; Lock: spec-to-ac grills edge cases; spec_gate.py enforces runnable vertical slices → Human Gate #1.</text>
+  <text x="42" y="581" class="mono step-2" font-size="11" fill="#e2e8f0">2/6  TDD / Fix-Bug: tdd-slice or /fix-bug (repro_gate.py failing lock) writes minimal fix; slice_guard caps diff.</text>
+  <text x="42" y="581" class="mono step-3" font-size="11" fill="#e2e8f0">3/6  Default-FAIL Verify: verify_gate.py runs command/runtime ACs; blocks review until every slice AC proves PASS.</text>
+  <text x="42" y="581" class="mono step-4" font-size="11" fill="#e2e8f0">4/6  Pre-Flight: preflight.py ignores lockfiles/generated code, routes signal-triggered lenses, enforces token budget.</text>
+  <text x="42" y="581" class="mono step-5" font-size="11" fill="#e2e8f0">5/6  Grounded Lenses: atomic skills return JSON; synthesize.py verifies diff-hunk citations, dedupes &amp; gates noise.</text>
+  <text x="42" y="581" class="mono step-6" font-size="11" fill="#e2e8f0">6/6  Audit &amp; Release: audit_brief.py renders 1-screen brief + top-3 Attention Map → commit, /clear, release_gate.py.</text>
 
   <!-- Progress Track + Animated Bar -->
-  <line x1="42" y1="539" x2="918" y2="539" stroke="#263042" stroke-width="4" stroke-linecap="round"/>
-  <line x1="42" y1="539" x2="918" y2="539" stroke="url(#prog-grad)" stroke-width="4" stroke-linecap="round" class="prog-bar"/>
+  <line x1="42" y1="597" x2="918" y2="597" stroke="#263042" stroke-width="4" stroke-linecap="round"/>
+  <line x1="42" y1="597" x2="918" y2="597" stroke="url(#prog-grad)" stroke-width="4" stroke-linecap="round" class="prog-bar"/>
 
   <!-- Color Legend -->
-  <circle cx="48" cy="555" r="3.5" fill="#38bdf8"/><text x="58" y="558.5" class="lens-sub">Spec &amp; Slicing</text>
-  <circle cx="154" cy="555" r="3.5" fill="#f59e0b"/><text x="164" y="558.5" class="lens-sub">TDD &amp; Guardrails</text>
-  <circle cx="276" cy="555" r="3.5" fill="#34d399"/><text x="286" y="558.5" class="lens-sub">Default-FAIL Verify</text>
-  <circle cx="410" cy="555" r="3.5" fill="#818cf8"/><text x="420" y="558.5" class="lens-sub">Grounded PR Review</text>
-  <circle cx="550" cy="555" r="3.5" fill="#a78bfa"/><text x="560" y="558.5" class="lens-sub">Human Gate #2 &amp; Release</text>
-  <text x="706" y="558.5" class="lens-sub mono" fill="#64748b">Exit codes: 0 pass · 2 gate · 3/4 cap</text>
+  <circle cx="48" cy="613" r="3.5" fill="#38bdf8"/><text x="58" y="616.5" class="lens-sub">Spec</text>
+  <circle cx="104" cy="613" r="3.5" fill="#fb7185"/><text x="114" y="616.5" class="lens-sub">Repro Lock (/fix-bug)</text>
+  <circle cx="238" cy="613" r="3.5" fill="#f59e0b"/><text x="248" y="616.5" class="lens-sub">TDD &amp; Guardrails</text>
+  <circle cx="358" cy="613" r="3.5" fill="#34d399"/><text x="368" y="616.5" class="lens-sub">Verify AC</text>
+  <circle cx="436" cy="613" r="3.5" fill="#818cf8"/><text x="446" y="616.5" class="lens-sub">PR Review</text>
+  <circle cx="518" cy="613" r="3.5" fill="#a78bfa"/><text x="528" y="616.5" class="lens-sub">Gate #2 &amp; Release</text>
+  <text x="692" y="616.5" class="lens-sub mono" fill="#64748b">Exit codes: 0 pass · 2 gate · 3/4 cap</text>
 </svg>
