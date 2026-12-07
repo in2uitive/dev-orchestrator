@@ -1,6 +1,7 @@
 # dev-orchestrator
 
 [![CI](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 A modular, deterministic, **token-bounded** engineering harness built on the open **`agentskills.io` (`SKILL.md`)** standard, packaged natively as a **Claude Code plugin** (`.claude-plugin/plugin.json`), with language-neutral **JSON Schema contracts** and zero-dependency **Python 3** CLI scripts.
 
@@ -46,10 +47,10 @@ skills/
 
 ## Using in Claude Code
 
-### Load directly while developing (recommended)
-From any target repository:
-
+### Quick Start (Clone & Load)
 ```bash
+git clone https://github.com/in2uitive/dev-orchestrator.git
+cd /path/to/your-target-repo
 claude --plugin-dir /path/to/dev-orchestrator
 ```
 
@@ -82,3 +83,7 @@ ln -s /path/to/dev-orchestrator ~/.claude/skills/dev-orchestrator
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
