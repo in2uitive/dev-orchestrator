@@ -23,15 +23,16 @@ contracts/                                     Language-neutral JSON Schemas (si
   ├── review-output.schema.json
   ├── spec.schema.json
   ├── verification-report.schema.json
-  └── feature-state.schema.json
+  ├── feature-state.schema.json
+  └── telemetry.schema.json
 shared/                                        Shared Python primitives (git_diff.py, config.py, risk.py)
-scripts/install.py                             Cross-agent symlink installer (--claude, --codex, --all)
+scripts/                                       Cross-agent installer (install.py) & zero-token repo bootstrapper (init_repo.py)
 evals/                                         Sandbox setup, audit checklist & headless trace grader (run_evals.py)
 hooks/pre_pr_gate.py                           Layer 0 deterministic pre-PR hard gate (exit 2)
 skills/
   ├── build-feature/                           Meta-System #1: Solo-developer feature loop
   │   ├── SKILL.md
-  │   └── scripts/ (spec_gate.py, slice_guard.py, verify_gate.py, audit_brief.py, release_gate.py)
+  │   └── scripts/ (spec_gate.py, slice_guard.py, verify_gate.py, audit_brief.py, release_gate.py, retro_log.py)
   ├── pr-review/                               Meta-System #2: Deterministic PR & local review
   │   ├── SKILL.md
   │   └── scripts/ (preflight.py, synthesize.py)
@@ -41,6 +42,7 @@ skills/
   ├── spec-to-ac/                              Atomic: Scope, ACs, and vertical slice planner
   ├── tdd-slice/                               Atomic: Test-first slice builder + de-slop pass
   ├── verify-ac/                               Atomic: Default-FAIL runtime/command AC evaluator
+  ├── compound-learning/                       Atomic: Telemetry stats & recurring miss -> permanent guardrail promotion
   ├── readability-review/                      Atomic: Cognitive load, complexity & over-abstraction
   ├── spec-alignment-review/                   Atomic: Acceptance criteria fidelity & scope creep
   ├── edge-case-and-invariant-review/          Atomic: Boundary conditions, races & invariants
@@ -57,6 +59,9 @@ skills/
 git clone https://github.com/in2uitive/dev-orchestrator.git
 cd dev-orchestrator
 python3 scripts/install.py --all            # or --claude / --codex --meta-only
+
+# Bootstrap any target repo (auto-detects checks, generated ignores & .gitignore)
+python3 scripts/init_repo.py --repo /path/to/your-target-repo
 ```
 
 **In Claude Code** (or load directly without installing via `claude --plugin-dir /path/to/dev-orchestrator`):
@@ -85,6 +90,8 @@ python3 scripts/install.py --all            # or --claude / --codex --meta-only
 | `synthesize.py` | `0` / `2` | Schema check, diff-hunk citation grounding, overlap dedupe, `self` vs. `teammate` confidence/nit gating |
 | `release_gate.py` | `0` / `2` | Verifies all slices committed, advances `state.json`, requires `--rollback-plan` only when high-risk surfaces (migrations, API/schema, auth/billing, env/infra) were touched |
 | `repro_gate.py` | `0` / `2` | Enforces test-only baseline diff + failing `--repro-cmd` (non-zero, not `127`, optional regex) or timestamped `--runtime-repro` before production edits; emits a `spec_gate`-valid bug `spec.json` |
+| `retro_log.py` | `0` | Logs review outcomes, slice retries, and promoted guardrails into `.harness/telemetry.jsonl`, computing per-skill signal-to-noise and promotion candidates |
+| `init_repo.py` | `0` / `2` | Auto-detects Python/Node/Go/Rust checks and generated files to bootstrap `.dev-orchestrator.json` and `.gitignore` (optional `--verify-checks`) |
 
 ## Running the Harness Tests & Behavioral Evals
 

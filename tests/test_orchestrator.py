@@ -409,6 +409,7 @@ class TestGitScopesAndPluginLayout(unittest.TestCase):
             "spec-to-ac",
             "tdd-slice",
             "verify-ac",
+            "compound-learning",
             "readability-review",
             "spec-alignment-review",
             "edge-case-and-invariant-review",

@@ -22,7 +22,10 @@ SCRIPT_PATHS = {
     "verify_gate.py": SKILLS_DIR / "build-feature" / "scripts" / "verify_gate.py",
     "audit_brief.py": SKILLS_DIR / "build-feature" / "scripts" / "audit_brief.py",
     "release_gate.py": SKILLS_DIR / "build-feature" / "scripts" / "release_gate.py",
+    "retro_log.py": SKILLS_DIR / "build-feature" / "scripts" / "retro_log.py",
     "repro_gate.py": SKILLS_DIR / "fix-bug" / "scripts" / "repro_gate.py",
+    "init_repo.py": ROOT / "scripts" / "init_repo.py",
+    "install.py": ROOT / "scripts" / "install.py",
 }
 
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)

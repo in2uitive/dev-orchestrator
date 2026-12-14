@@ -67,4 +67,4 @@ python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \
   --spec .harness/features/<slug>/spec.json --state .harness/features/<slug>/state.json --repo .
 ```
 1. **Risk-triggered rollback:** If `rollback_required: true`, draft `.harness/features/<slug>/rollback.md` (revert steps + verification signal), confirm with the user, and re-run with `--rollback-plan` until exit `0`. Otherwise skip.
-2. **Guardrail promotion:** Propose **1–3 concrete guardrail diffs** (`.dev-orchestrator.json`, tests, or `AGENTS.md`) for any recurring misses and ask for user approval before applying.
+2. **Telemetry & Guardrail promotion:** Run `$PLUGIN_ROOT/skills/compound-learning/SKILL.md` (logs slice/review outcomes via `retro_log.py`, inspects `stats`, and proposes **1–3 concrete guardrail diffs** for user approval).

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dev-orchestrator.local/contracts/telemetry.schema.json",
+  "title": "HarnessTelemetryEvent",
+  "description": "Append-only JSONL record stored in .harness/telemetry.jsonl by retro_log.py to measure review signal-to-noise, recurring retry classes, and promoted guardrails.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "event_type", "recorded_at"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "event_type": {
+      "type": "string",
+      "enum": ["review_run", "slice_run", "guardrail_promoted"]
+    },
+    "recorded_at": { "type": "string" },
+    "slug": { "type": ["string", "null"] },
+    "slice_id": { "type": ["string", "null"] },
+    "author_mode": { "type": ["string", "null"], "enum": ["self", "teammate", null] },
+    "skills_run": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "counts": { "type": "object" },
+    "finding_outcomes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "skills", "severity", "outcome"],
+        "properties": {
+          "id": { "type": "string" },
+          "skills": { "type": "array", "items": { "type": "string" } },
+          "severity": { "type": "string" },
+          "outcome": { "type": "string", "enum": ["accepted", "dismissed", "unreviewed"] }
+        }
+      }
+    },
+    "passed": { "type": "boolean" },
+    "retries": { "type": "integer", "minimum": 0 },
+    "total_diff_lines": { "type": "integer", "minimum": 0 },
+    "hard_violation_types": { "type": "array", "items": { "type": "string" } },
+    "soft_warning_types": { "type": "array", "items": { "type": "string" } },
+    "ac_passed": { "type": ["integer", "null"] },
+    "ac_total": { "type": ["integer", "null"] },
+    "category": {
+      "type": ["string", "null"],
+      "enum": ["lint", "test", "ignore", "rule", "doc", null]
+    },
+    "target": { "type": ["string", "null"] },
+    "summary": { "type": ["string", "null"] }
+  }
+}
