@@ -25,7 +25,8 @@ contracts/                                     Language-neutral JSON Schemas (si
   ├── verification-report.schema.json
   └── feature-state.schema.json
 shared/                                        Shared Python primitives (git_diff.py, config.py, risk.py)
-evals/                                         Sandbox setup & 3-scenario behavioral audit checklist
+scripts/install.py                             Cross-agent symlink installer (--claude, --codex, --all)
+evals/                                         Sandbox setup, audit checklist & headless trace grader (run_evals.py)
 hooks/pre_pr_gate.py                           Layer 0 deterministic pre-PR hard gate (exit 2)
 skills/
   ├── build-feature/                           Meta-System #1: Solo-developer feature loop
@@ -49,24 +50,25 @@ skills/
   └── performance-and-cost-review/             Atomic (signal-routed): N+1, loops & API/LLM cost
 ```
 
-## Using in Claude Code
+## Using in Claude Code & OpenAI Codex
 
-### Quick Start (Clone & Load)
+### Quick Start (Install Globally for Claude Code & Codex)
 ```bash
 git clone https://github.com/in2uitive/dev-orchestrator.git
-cd /path/to/your-target-repo
-claude --plugin-dir /path/to/dev-orchestrator
+cd dev-orchestrator
+python3 scripts/install.py --all            # or --claude / --codex --meta-only
 ```
 
-- Start a solo feature: `/dev-orchestrator:build-feature` (supports `small` vs `standard` tier and `--resume <slug>` after `/clear`)
-- Fix a bug test-first: `/dev-orchestrator:fix-bug` (locks a failing repro on baseline before unlocking production edits)
-- Review local changes or a teammate's PR: `/dev-orchestrator:pr-review` (local `--scope working`, `--scope staged`, `--scope branch`, or GitHub `--pr 123`)
+**In Claude Code** (or load directly without installing via `claude --plugin-dir /path/to/dev-orchestrator`):
+- Start/resume a solo feature: `/dev-orchestrator:build-feature` (`--resume <slug>` after `/clear`)
+- Fix a bug test-first: `/dev-orchestrator:fix-bug`
+- Review local changes or a GitHub PR: `/dev-orchestrator:pr-review` (`--scope working`, `--scope branch`, or `--pr 123`)
 - Pick up edits without restarting: `/reload-plugins`
 
-### Or symlink globally for all repos
-```bash
-ln -s /path/to/dev-orchestrator ~/.claude/skills/dev-orchestrator
-```
+**In OpenAI Codex** (discovers skills in `~/.agents/skills/` and resolves scripts via `~/.agents/dev-orchestrator`):
+- Start/resume a solo feature: `$build-feature`
+- Fix a bug test-first: `$fix-bug`
+- Review local changes or a GitHub PR: `$pr-review`
 
 ## Feature Artifacts & Git Hygiene
 `build-feature` stores per-feature artifacts locally in `.harness/features/<slug>/` (`spec.json`, `state.json`, `verification-*.json`, optional `rollback.md`). Add `.harness/` to your target repo's `.gitignore`—`preflight.py` and `slice_guard.py` also auto-ignore `.harness/` so harness artifacts never pollute diffs or consume review tokens.
@@ -84,10 +86,15 @@ ln -s /path/to/dev-orchestrator ~/.claude/skills/dev-orchestrator
 | `release_gate.py` | `0` / `2` | Verifies all slices committed, advances `state.json`, requires `--rollback-plan` only when high-risk surfaces (migrations, API/schema, auth/billing, env/infra) were touched |
 | `repro_gate.py` | `0` / `2` | Enforces test-only baseline diff + failing `--repro-cmd` (non-zero, not `127`, optional regex) or timestamped `--runtime-repro` before production edits; emits a `spec_gate`-valid bug `spec.json` |
 
-## Running the Harness Tests
+## Running the Harness Tests & Behavioral Evals
 
 ```bash
+# Layer 1: Deterministic unit + static SKILL.md audits (0 LLM tokens)
 python3 -m unittest discover -s tests -v
+
+# Layer 2: Headless behavioral trace evals against live Claude Code or Codex
+python3 evals/run_evals.py --agent claude --scenario all --model sonnet
+python3 evals/run_evals.py --agent codex --scenario all
 ```
 
 ## License

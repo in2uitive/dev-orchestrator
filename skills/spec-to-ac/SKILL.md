@@ -27,7 +27,7 @@ The user does **not** need to specify a tier manually:
    - **Tracer-Bullet `SLICE-1` (No Horizontal Slicing):** Never split horizontally by architectural layer (e.g., `SLICE-1`: models only, `SLICE-2`: services only). `SLICE-1` must cut thinly end-to-end through an observable behavior with at least one `command` or `runtime_evidence` AC (`spec_gate.py` enforces this deterministically).
 4. **Run Deterministic Gate (`spec_gate.py`):**
    ```bash
-   PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"
+   PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
    python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
      --spec .harness/features/<slug>/spec.json \
      --repo . \

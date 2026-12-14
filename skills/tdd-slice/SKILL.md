@@ -20,7 +20,7 @@ Build **one** atomic vertical slice (`SLICE-N`) with minimal complexity, zero dr
 5. **Bounded Retries (Max 3 Attempts):**
    - Run the repo's fast checks (linters/types/tests) and `slice_guard.py`:
      ```bash
-     PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"
+     PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
      python3 "$PLUGIN_ROOT/skills/build-feature/scripts/slice_guard.py" \
        --spec .harness/features/<slug>/spec.json \
        --slice <SLICE-N> \

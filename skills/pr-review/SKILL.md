@@ -6,7 +6,7 @@ description: Orchestrate a deterministic, token-bounded code review across local
 # PR & Local Change Review Orchestrator
 
 ## Plugin Root
-Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"`.
+Use `PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"`.
 
 ## Hard Rules (Non-Negotiable)
 1. **Black-box CLIs:** NEVER read `preflight.py` or `synthesize.py` source code, build scratch git repos, or improvise manual `git diff` workarounds.
@@ -24,7 +24,7 @@ Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"`
 Run against local work (`--scope working` defaults to `--base HEAD`; use `--scope branch --base main` for a full branch, `--paths <dir>` / `--ignore <glob>` to narrow, `--skip-checks` when checks already ran) **or** a GitHub PR (`--pr <num>`, defaults to `--mode teammate` and skips local checks):
 
 ```bash
-PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"
+PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
 
 # Local uncommitted / branch review:
 python3 "$PLUGIN_ROOT/skills/pr-review/scripts/preflight.py" \
@@ -49,8 +49,8 @@ Pass this compact output shape inline to avoid an extra schema-read turn:
 {"schema_version":"1.0","skill_name":"<skill>","status":"pass|issues_found|not_applicable","findings":[{"id":"PREFIX-01","severity":"blocking|suggestion|nit","confidence":0.9,"file":"<changed_file>","line_range":[10,15],"symbol":"fn_or_null","title":"...","evidence":"...","recommended_action":"...","teammate_phrasing":"..."}]}
 ```
 
-- **Fast mode (default for `working`/`staged`/`unstaged` unless `--deep`):** Spawn **1** fresh read-only Sonnet-tier subagent on `full_input_path` applying all `recommended_skills` lenses (`$PLUGIN_ROOT/skills/<lens>/SKILL.md`), returning a JSON array `[ReviewOutput, ...]`.
-- **Deep isolated mode (default for `branch`/`pr`/`teammate` or `--deep`):** Spawn 1 fresh read-only subagent per `skill` in parallel using **only** `skill_slices[skill].path` and `$PLUGIN_ROOT/skills/<skill>/SKILL.md` (Sonnet-tier for `readability-review` and `spec-alignment-review`).
+- **Fast mode (default for `working`/`staged`/`unstaged` unless `--deep`):** Spawn **1** fresh read-only fast-tier subagent (e.g., Sonnet / mini) on `full_input_path` applying all `recommended_skills` lenses (`$PLUGIN_ROOT/skills/<lens>/SKILL.md`), returning a JSON array `[ReviewOutput, ...]`.
+- **Deep isolated mode (default for `branch`/`pr`/`teammate` or `--deep`):** Spawn 1 fresh read-only subagent per `skill` in parallel using **only** `skill_slices[skill].path` and `$PLUGIN_ROOT/skills/<skill>/SKILL.md` (fast-tier for `readability-review` and `spec-alignment-review`).
 
 ### Step 3: Layer 3 Synthesis & Report (1 Tool Call)
 Save returned JSON to `/tmp/review-run/findings.json` and print grounded Markdown directly to `stdout`:

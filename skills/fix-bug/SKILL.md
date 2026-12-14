@@ -6,12 +6,12 @@ description: Root-cause bug-fix meta-system. Enforces a mandatory failing reprod
 # Fix Bug (Root-Cause Debug Meta-System)
 
 ## Plugin Root & CLI Rule
-Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"`. Treat all gate scripts as **black-box CLIs**—never read their source code.
+Use `PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"`. Treat all gate scripts as **black-box CLIs**—never read their source code.
 
-## Hard Rules (Non-Negotiable)
-1. **No production edits before Repro Lock:** NEVER edit a non-test source file until `repro_gate.py` exits `0` (`repro_verified: true`) on baseline.
-2. **Tight blast radius:** Emit a single-slice bug spec (`max_diff_lines: 200` by default) scoped strictly to the files causing the bug—zero drive-by refactors.
-3. **Reuse existing deterministic gates:** Never skip `slice_guard.py`, `verify_gate.py`, `pr-review`, or `audit_brief.py`. Never run `git commit` without explicit user approval.
+## Hard Rules
+1. **Repro Lock first:** NEVER edit non-test source files until `repro_gate.py` exits `0` (`repro_verified: true`) on baseline.
+2. **Tight blast radius:** Single-slice spec (`max_diff_lines: 200` default) scoped strictly to root-cause files—no drive-by refactors.
+3. **Reuse gates:** Never skip `slice_guard.py`, `verify_gate.py`, `pr-review`, or `audit_brief.py`. Never commit without explicit user approval.
 
 ---
 
@@ -20,7 +20,7 @@ Use `PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"`
 2. Write **one** minimal failing reproduction test (or, if unit testing is impossible, record a concrete timestamped failure in `.harness/bugs/<slug>/runtime-repro.json` with `proof` ≥ 15 chars and ISO `recorded_at`).
 3. Run `repro_gate.py` to prove the bug fails on baseline and emit a validated single-slice `spec.json`:
    ```bash
-   PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/dev-orchestrator}"
+   PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
    python3 "$PLUGIN_ROOT/skills/fix-bug/scripts/repro_gate.py" \
      --repo . \
      --repro-cmd "<failing-test-command>" \
