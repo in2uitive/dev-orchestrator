@@ -21,6 +21,11 @@
     "branch": { "type": "string" },
     "baseline_sha": { "type": "string" },
     "current_slice_id": { "type": ["string", "null"] },
+    "approved_spec_sha256": {
+      "description": "SHA-256 of the exact spec file explicitly approved by the user. Missing or null means unapproved.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "slices": {
       "type": "array",
       "items": {
@@ -32,6 +37,10 @@
           "status": {
             "type": "string",
             "enum": ["pending", "in_progress", "blocked", "verified", "committed"]
+          },
+          "previous_failures": {
+            "type": "integer", "minimum": 0,
+            "description": "Failed attempts retained across approved replans."
           },
           "retries": { "type": "integer", "minimum": 0 },
           "commit_sha": { "type": ["string", "null"] },

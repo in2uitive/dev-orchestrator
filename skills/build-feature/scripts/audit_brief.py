@@ -2,7 +2,7 @@
 """Human Gate #2 deterministic 1-screen audit brief and Attention Map renderer.
 
 Zero external dependencies (Python 3.10+ stdlib only).
-Exit codes: 0 ok, 2 missing/incomplete --notes on standard tier, 1 CLI/IO error.
+Exit codes: 0 ok, 2 stale or failed gates or missing notes, 1 CLI/IO error.
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from shared.git_diff import is_source_file  # noqa: E402
+from shared.git_diff import is_source_file, regular_worktree_file  # noqa: E402
 from shared.risk import detect_risk_surfaces  # noqa: E402
+from shared.snapshot import check_index, slice_snapshot  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
 SEVERITY_RANK = {"blocking": 3, "suggestion": 2, "nit": 1}
@@ -49,11 +50,10 @@ def _load_json(path: str | None, *, missing_ok: bool = False, expect_dict: bool 
 
 
 def _file_line_count(repo: Path | None, rel_path: str) -> int:
-    target = (repo / rel_path) if repo is not None else None
-    if target is None or not target.is_file():
+    if repo is None or not regular_worktree_file(repo, rel_path):
         return 0
     try:
-        return len(target.read_text(encoding="utf-8", errors="replace").splitlines())
+        return len((repo / rel_path).read_text(encoding="utf-8", errors="replace").splitlines())
     except OSError:
         return 0
 
@@ -276,7 +276,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--slice", required=True, help="Active slice ID (e.g. SLICE-2)")
     parser.add_argument("--slice-guard", required=True, help="Path to slice_guard.py JSON report")
     parser.add_argument("--verification", required=True, help="Path to verify_gate.py JSON report")
-    parser.add_argument("--review", help="Optional path to synthesize.py JSON report")
+    parser.add_argument("--review", required=True, help="Path to the complete synthesize.py JSON report")
+    parser.add_argument("--check-index", action="store_true",
+                        help="Before committing, also verify the staged paths and contents")
     parser.add_argument("--notes", help="Path to JSON with assumptions, mental_model, key_invariant")
     parser.add_argument("--repo", default=".", help="Target repository path (default: .)")
     parser.add_argument("--max-attention", type=int, default=3, help="Max Attention Map items (default: 3)")
@@ -301,6 +303,39 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"audit_brief error: {exc}", file=sys.stderr)
         return 1
+
+    if not review or review.get("complete") is not True:
+        _emit_gate_failure(args.format, ["Review incomplete or missing completion status. Re-run synthesis."])
+        return 2
+
+    reports = {"guard": slice_guard, "verification": verification, "review": review}
+    try:
+        current = slice_snapshot(Path(args.repo).resolve(), spec, args.slice)
+    except (OSError, ValueError) as exc:
+        print(f"audit_brief error: {exc}", file=sys.stderr)
+        return 1
+    stale = [name for name, report in reports.items() if report.get("snapshot") != current]
+    if stale:
+        _emit_gate_failure(args.format, [
+            f"Missing or stale snapshot in {', '.join(stale)}. Rerun guard, verification and review."
+        ])
+        return 2
+    if slice_guard.get("passed") is not True or verification.get("all_passed") is not True:
+        _emit_gate_failure(args.format, ["Guard and verification must both pass before approval."])
+        return 2
+    if not isinstance(review.get("counts"), dict) or review["counts"].get("blocking") != 0:
+        _emit_gate_failure(args.format, ["Review must report zero blockers before approval."])
+        return 2
+
+    if args.check_index:
+        try:
+            problems = check_index(Path(args.repo).resolve(), slice_guard.get("changed_files", []))
+        except (ValueError, OSError) as exc:
+            print(f"audit_brief error: {exc}", file=sys.stderr)
+            return 1
+        if problems:
+            _emit_gate_failure(args.format, problems)
+            return 2
 
     notes, note_errors = validate_notes(raw_notes, str(spec.get("tier") or "standard"))
     if note_errors:

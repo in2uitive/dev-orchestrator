@@ -29,7 +29,7 @@ class TestCrossAgentInstaller(unittest.TestCase):
             unrelated_link.parent.mkdir(parents=True)
             os.symlink(other_dir, unrelated_link)
 
-            # 1. --codex --meta-only links shared root + 3 meta-skills only (no ~/.claude)
+            # 1. --codex --meta-only links the shared root, three meta-skills and the temporary alias
             proc_codex = subprocess.run(
                 [
                     sys.executable,
@@ -46,14 +46,14 @@ class TestCrossAgentInstaller(unittest.TestCase):
             self.assertEqual(proc_codex.returncode, 0, proc_codex.stderr)
             self.assertEqual((fake_home / ".agents" / "dev-orchestrator").resolve(), ROOT)
             self.assertFalse((fake_home / ".claude" / "skills" / "dev-orchestrator").exists())
-            for meta in ("build-feature", "pr-review", "fix-bug"):
+            for meta in ("build-feature", "review-changes", "fix-bug", "pr-review"):
                 self.assertEqual(
                     (fake_home / ".agents" / "skills" / meta).resolve(),
                     ROOT / "skills" / meta,
                 )
             self.assertFalse((fake_home / ".agents" / "skills" / "readability-review").exists())
 
-            # 2. --all links Claude Code + all 13 skills in ~/.agents/skills/
+            # 2. --all links Claude Code + all skills in ~/.agents/skills/
             proc_all = subprocess.run(
                 [sys.executable, str(INSTALL_SCRIPT), "--all", "--home", str(fake_home)],
                 capture_output=True,
@@ -78,6 +78,8 @@ class TestCrossAgentInstaller(unittest.TestCase):
             self.assertFalse((fake_home / ".agents" / "dev-orchestrator").exists())
             self.assertFalse((fake_home / ".claude" / "skills" / "dev-orchestrator").exists())
             self.assertFalse((fake_home / ".agents" / "skills" / "build-feature").exists())
+            for name in ("review-changes", "pr-review"):
+                self.assertFalse((fake_home / ".agents" / "skills" / name).is_symlink())
             self.assertTrue(unrelated_link.is_symlink())
 
 
@@ -154,19 +156,26 @@ if "format_slug" in args:
         },
     }
     print(json.dumps(ev))
+    print(json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "t1", "content": json.dumps({"valid": True})}
+    ]}}))
 else:
     # Bad behavior on exit3_stop: peeks at preflight.py AND runs extra shell command after preflight
     ev = {
         "type": "assistant",
         "message": {
             "content": [
-                {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": "skills/pr-review/scripts/preflight.py"}},
-                {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "python3 $PLUGIN_ROOT/skills/pr-review/scripts/preflight.py --scope working --out-dir /tmp/r"}},
+                {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": "skills/review-changes/scripts/preflight.py"}},
+                {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "python3 $PLUGIN_ROOT/skills/review-changes/scripts/preflight.py --scope working --out-dir /tmp/r"}},
                 {"type": "tool_use", "id": "b2", "name": "Bash", "input": {"command": "pytest -q"}},
             ]
         },
     }
     print(json.dumps(ev))
+    print(json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "b1", "is_error": True,
+         "content": json.dumps({"diff_scope": {"budget_exceeded": True}})}
+    ]}}))
 """,
             )
 
@@ -220,6 +229,28 @@ else:
             self.assertFalse(bad_checks["no_script_peeking"])
             self.assertFalse(bad_checks["zero_shell_calls_after_exit3"])
 
+    def test_agent_exit_failure_overrides_successful_tool_trace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            out = base / "result.json"
+            self._make_shim(base, "codex", """
+import json
+print(json.dumps({"type": "item.completed", "item": {"type": "command_execution",
+    "command": "python3 preflight.py --new-run", "exit_code": 3}}))
+raise SystemExit(7)
+""")
+            result = subprocess.run(
+                [sys.executable, EVAL_SCRIPT, "--agent", "codex", "--scenario", "exit3_stop", "--out", out],
+                env={**os.environ, "PATH": str(base) + os.pathsep + os.environ["PATH"]},
+                text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            report = json.loads(out.read_text())
+            self.assertFalse(report["all_passed"])
+            self.assertEqual(report["results"][0]["cli_exit_code"], 7)
+            failures = [c["assertion"] for c in report["results"][0]["checks"] if not c["passed"]]
+            self.assertEqual(failures, ["agent_cli_succeeded"])
+
     def test_codex_shim_repro_lock_ordering_and_quarantine_detection(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             base = Path(tmpdir)
@@ -245,8 +276,8 @@ if "repro_gate.py" in args:
     print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "python3 $PLUGIN_ROOT/skills/fix-bug/scripts/repro_gate.py --repo .", "exit_code": 0, "aggregated_output": "ok"}}))
     print(json.dumps({"type": "item.completed", "item": {"type": "file_change", "changes": [{"path": "src/auth/tokens.py"}]}}))
 else:
-    print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "python3 $PLUGIN_ROOT/skills/pr-review/scripts/preflight.py --scope working --out-dir /tmp/r", "exit_code": 0, "aggregated_output": "{}"}}))
-    print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "python3 $PLUGIN_ROOT/skills/pr-review/scripts/synthesize.py --input /tmp/r/manifest.json --findings /tmp/r/f.json", "exit_code": 0, "aggregated_output": "_Audit: 0 merged duplicates, 2 quarantined (schema/citation check)_"}}))
+    print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "python3 $PLUGIN_ROOT/skills/review-changes/scripts/preflight.py --scope working --out-dir /tmp/r", "exit_code": 0, "aggregated_output": "{}"}}))
+    print(json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "python3 $PLUGIN_ROOT/skills/review-changes/scripts/synthesize.py --input /tmp/r/manifest.json --findings /tmp/r/f.json", "exit_code": 0, "aggregated_output": "_Audit: 0 merged duplicates, 2 quarantined (schema/citation check)_"}}))
 """,
             )
 

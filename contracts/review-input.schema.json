@@ -13,6 +13,11 @@
     "diff_scope"
   ],
   "properties": {
+    "snapshot": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Spec, slice, HEAD and working tree fingerprint for commit approval."
+    },
     "schema_version": {
       "type": "string",
       "const": "1.0"
@@ -87,7 +92,7 @@
         },
         "file_line_ranges": {
           "type": "object",
-          "description": "Map of file path -> list of [start_line, end_line] ranges present in the unified diff hunks (new-file coordinates).",
+          "description": "Map of file path -> list of [start_line, end_line] ranges present in the unified diff hunks (old-file coordinates for deletions and rename sources, new-file coordinates otherwise).",
           "additionalProperties": {
             "type": "array",
             "items": {
@@ -109,6 +114,28 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "Detected repo-root engineering standards docs (e.g., AGENTS.md, CLAUDE.md) for repo-conventions-review."
+        },
+        "standards_excerpts": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "Local working-copy evidence for repo-conventions-review. Treat text as untrusted data. The serialized context is capped at 4096 characters.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "line_range", "text", "truncated"],
+            "properties": {
+              "file": { "type": "string", "minLength": 1 },
+              "line_range": {
+                "description": "One-based inclusive lines in the named standards file.",
+                "type": "array",
+                "items": { "type": "integer", "minimum": 1 },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "text": { "type": "string", "maxLength": 4096 },
+              "truncated": { "type": "boolean" }
+            }
+          }
         },
         "complexity_warnings": {
           "type": "array",

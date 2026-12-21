@@ -1,6 +1,6 @@
 ---
 name: edge-case-and-invariant-review
-description: Audit changed production logic for boundary conditions, failure modes, concurrency/idempotency hazards, and broken system invariants. Use as an atomic pass inside pr-review.
+description: Audit changed production logic for boundary conditions, failure modes, concurrency/idempotency hazards, and broken system invariants. Use as an atomic pass inside review-changes.
 ---
 
 # Edge Case & Invariant Review

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import codecs
 import fnmatch
+import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -100,11 +103,16 @@ DEFAULT_IGNORE_DIR_PARTS = {
     ".ruff_cache",
 }
 
-HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def is_test_file(path: str) -> bool:
     return any(p.search(path) for p in TEST_PATH_PATTERNS)
+
+
+def is_test_scope(path: str) -> bool:
+    """A declared scope may name either a file or the test directory itself."""
+    return is_test_file(path) or is_test_file(path + "/")
 
 
 def is_doc_only_file(path: str) -> bool:
@@ -122,10 +130,10 @@ def ignore_reason(
 ) -> str | None:
     """Return a deterministic ignore reason for lockfiles/generated/build/custom-ignored files, else None."""
     p = Path(path)
-    posix_path = p.as_posix().lstrip("./")
+    posix_path = p.as_posix()
     if custom_ignores:
         for pattern in custom_ignores:
-            clean_pat = pattern.lstrip("./")
+            clean_pat = pattern.removeprefix("./")
             if fnmatch.fnmatch(posix_path, clean_pat) or fnmatch.fnmatch(p.name, clean_pat):
                 return f"config_ignore ({pattern})"
     if any(part in DEFAULT_IGNORE_DIR_PARTS for part in p.parts[:-1]):
@@ -138,25 +146,36 @@ def ignore_reason(
     return None
 
 
+def regular_worktree_file(repo: Path, rel_path: str) -> bool:
+    """Only read local files directly, including when a path came from a patch."""
+    if not is_repo_relative_path(rel_path):
+        return False
+    path = repo
+    for part in Path(rel_path).parts:
+        path = path / part
+        if path.is_symlink():
+            return False
+    return path.is_file()
+
+
 def has_generated_header(
     repo: Path | None,
     file_path: str,
     diff_block: str = "",
 ) -> bool:
     """Detect common codegen headers in the top 15 lines of a file (or its diff hunk)."""
+    if "\nBinary files " in diff_block or "\nnew file mode 120000" in diff_block:
+        return False
     header_lines: list[str] = []
-    if repo is not None:
-        candidate = repo / file_path
-        if candidate.is_file():
-            try:
-                with candidate.open("r", encoding="utf-8", errors="replace") as fh:
-                    for _ in range(15):
-                        line = fh.readline()
-                        if not line:
-                            break
-                        header_lines.append(line)
-            except OSError:
-                pass
+    if repo is not None and regular_worktree_file(repo, file_path):
+        try:
+            with (repo / file_path).open("rb") as fh:
+                prefix = fh.read(8192)
+            if b"\0" in prefix:
+                return False
+            header_lines = prefix.decode("utf-8").splitlines()[:15]
+        except (OSError, UnicodeDecodeError):
+            pass
     if not header_lines and diff_block:
         content_seen = 0
         for line in diff_block.splitlines():
@@ -170,15 +189,66 @@ def has_generated_header(
     return any(GENERATED_HEADER_RE.search(line) for line in header_lines)
 
 
+def is_repo_relative_path(path: str) -> bool:
+    """Allow files and directory prefixes strictly below the repository root."""
+    if not isinstance(path, str) or not path.strip() or "\0" in path:
+        return False
+    candidate = Path(path)
+    return bool(candidate.parts) and not candidate.is_absolute() and ".." not in candidate.parts
+
+
 def matches_path_filters(path: str, path_filters: list[str]) -> bool:
     if not path_filters:
         return True
-    normalized = path.lstrip("./")
-    for raw_prefix in path_filters:
-        prefix = raw_prefix.lstrip("./").rstrip("/")
-        if normalized == prefix or normalized.startswith(prefix + "/"):
-            return True
-    return False
+    if not is_repo_relative_path(path):
+        return False
+    # Compare whole components only. ".tests" and "tests" are different paths.
+    candidate = Path(path)
+    return any(is_repo_relative_path(p) and candidate.is_relative_to(p) for p in path_filters)
+
+
+def _git_path(value: str) -> str:
+    """Git quotes special characters and octal-escapes UTF-8 bytes by default."""
+    if value.startswith('"') and value.endswith('"'):
+        try:
+            raw, _ = codecs.escape_decode(value[1:-1].encode())
+            return raw.decode("utf-8", errors="replace")
+        except ValueError:
+            pass
+    return value
+
+
+def _diff_paths(lines: list[str]) -> tuple[str | None, str | None]:
+    """Return a removed path and/or current path. Renames affect both boundaries."""
+    old = new = None
+    for line in lines:
+        if line.startswith("@@ "):
+            break
+        if line.startswith("rename from "):
+            old = _git_path(line.removeprefix("rename from "))
+        elif line.startswith("rename to "):
+            new = _git_path(line.removeprefix("rename to "))
+        elif line.startswith("--- "):
+            old = _git_path(line[4:].split("\t", 1)[0]).removeprefix("a/")
+        elif line.startswith("+++ "):
+            new = _git_path(line[4:].split("\t", 1)[0]).removeprefix("b/")
+            break
+
+    # Empty files, binary changes and mode-only changes can lack ---/+++ headers.
+    if old is None and new is None:
+        match = re.fullmatch(r'diff --git ("?)a/(.+)\1 \1b/\2\1', lines[0])
+        if match:
+            quote, path = match.groups()
+            path = _git_path(quote + path + quote)
+            if len(lines) > 1 and lines[1].startswith("deleted file mode "):
+                old = path
+            else:
+                new = path
+    if new == "/dev/null":
+        new = None
+    if old == "/dev/null" or old == new:
+        old = None
+    return old, new
 
 
 def split_diff_by_file(diff_text: str) -> list[tuple[str, str]]:
@@ -198,21 +268,10 @@ def split_diff_by_file(diff_text: str) -> list[tuple[str, str]]:
 
     parsed: list[tuple[str, str]] = []
     for lines in blocks:
-        file_path: str | None = None
-        for line in lines:
-            if line.startswith("+++ "):
-                target = line[4:].strip()
-                if "\t" in target:
-                    target = target.split("\t", 1)[0]
-                if target == "/dev/null":
-                    file_path = None
-                    break
-                if target.startswith("b/"):
-                    target = target[2:]
-                file_path = target
-                break
-        if file_path:
-            parsed.append((file_path, "\n".join(lines) + "\n"))
+        block = "\n".join(lines) + "\n"
+        for path in _diff_paths(lines):
+            if path:
+                parsed.append((path, block))
 
     return parsed
 
@@ -248,40 +307,24 @@ def filter_diff_blocks(
 
 
 def parse_unified_diff(diff_text: str) -> tuple[list[str], dict[str, list[list[int]]]]:
-    """Parse a unified diff into ordered changed_files and new-file line ranges per file."""
-    changed_files: list[str] = []
+    """Parse a unified diff into ordered changed paths and their citable line ranges."""
+    return parse_diff_blocks(split_diff_by_file(diff_text))
+
+
+def parse_diff_blocks(blocks: list[tuple[str, str]]) -> tuple[list[str], dict[str, list[list[int]]]]:
+    """Use old hunk coordinates for removed paths, new coordinates otherwise."""
     file_line_ranges: dict[str, list[list[int]]] = {}
-    current_file: str | None = None
-
-    for raw_line in diff_text.splitlines():
-        if raw_line.startswith("+++ "):
-            target = raw_line[4:].strip()
-            if "\t" in target:
-                target = target.split("\t", 1)[0]
-            if target == "/dev/null":
-                current_file = None
-                continue
-            if target.startswith("b/"):
-                target = target[2:]
-            current_file = target
-            if current_file not in file_line_ranges:
-                changed_files.append(current_file)
-                file_line_ranges[current_file] = []
-            continue
-
-        if current_file is None:
-            continue
-
-        match = HUNK_HEADER_RE.match(raw_line)
-        if match:
-            start = int(match.group(1))
-            count = int(match.group(2)) if match.group(2) is not None else 1
-            if count == 0:
-                anchor = max(1, start)
-                file_line_ranges[current_file].append([anchor, anchor])
-            else:
-                end = start + count - 1
-                file_line_ranges[current_file].append([max(1, start), max(1, end)])
+    for path, block in blocks:
+        lines = block.splitlines()
+        old, _ = _diff_paths(lines)
+        ranges = file_line_ranges.setdefault(path, [])
+        for line in lines:
+            match = HUNK_HEADER_RE.match(line)
+            if match:
+                start_raw, count_raw = match.group(1, 2) if old == path else match.group(3, 4)
+                start = max(1, int(start_raw))
+                count = int(count_raw or 1)
+                ranges.append([start, start + max(1, count) - 1])
 
     for path, ranges in file_line_ranges.items():
         if not ranges:
@@ -296,33 +339,57 @@ def parse_unified_diff(diff_text: str) -> tuple[list[str], dict[str, list[list[i
                 merged.append([start, end])
         file_line_ranges[path] = merged
 
-    return changed_files, file_line_ranges
+    return list(file_line_ranges), file_line_ranges
+
+
+def _quote_git_path(path: str) -> str:
+    """Keep special characters inside one Git-quoted header, matching _git_path."""
+    if path.isascii() and path.isprintable() and '"' not in path and "\\" not in path:
+        return path
+    escaped = "".join(
+        chr(byte) if 32 <= byte < 127 and byte not in (34, 92) else f"\\{byte:03o}"
+        for byte in path.encode("utf-8")
+    )
+    return f'"{escaped}"'
+
+
+def _binary_diff(header: list[str], new: str, digest: str) -> str:
+    # Bind review_digest to the bytes while keeping them out of all review payloads.
+    return "\n".join([*header, f"content-sha256 {digest}", f"Binary files /dev/null and {new} differ", ""])
 
 
 def _format_untracked_file_diff(repo: Path, rel_path: str) -> str:
-    """Build a unified diff block for a new, untracked text file."""
+    """Build a patch for new text or a metadata-only entry for other Git-listed paths."""
     full_path = repo / rel_path
+    old, new = _quote_git_path("a/" + rel_path), _quote_git_path("b/" + rel_path)
+    header = [f"diff --git {old} {new}"]
+    if full_path.is_symlink():
+        header.append("new file mode 120000")
+        raw = os.fsencode(os.readlink(full_path))
+    elif full_path.is_file():
+        header.append("new file mode 100644")
+        with full_path.open("rb") as stream:
+            raw = stream.read(8192)
+            if b"\0" in raw:
+                # Fingerprint large binary files without loading their payloads into memory.
+                digest = hashlib.sha256(raw)
+                for chunk in iter(lambda: stream.read(65536), b""):
+                    digest.update(chunk)
+                return _binary_diff(header, new, digest.hexdigest())
+            raw += stream.read()
+    else:
+        # Git reports nested repositories as a single path. Never recurse or open devices.
+        return header[0] + f"\nNon-regular path {new} (contents omitted)\n"
+
     try:
-        raw = full_path.read_bytes()
-    except OSError:
-        return ""
-    if b"\x00" in raw:
-        return ""
+        text = None if b"\0" in raw else raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = None
+    if text is None:
+        return _binary_diff(header, new, hashlib.sha256(raw).hexdigest())
 
-    text = raw.decode("utf-8", errors="replace")
     lines = text.splitlines()
-    posix_path = Path(rel_path).as_posix()
-    header = [
-        f"diff --git a/{posix_path} b/{posix_path}",
-        "new file mode 100644",
-        "--- /dev/null",
-        f"+++ b/{posix_path}",
-    ]
-    if not lines:
-        header.append("@@ -0,0 +1,0 @@")
-        return "\n".join(header) + "\n"
-
-    header.append(f"@@ -0,0 +1,{len(lines)} @@")
+    header.extend(["--- /dev/null", f"+++ {new}", f"@@ -0,0 +1,{len(lines)} @@"])
     header.extend(f"+{line}" for line in lines)
     return "\n".join(header) + "\n"
 
@@ -340,8 +407,8 @@ def _collect_untracked_diffs(
         capture_output=True,
         check=False,
     )
-    if proc.returncode != 0 or not proc.stdout:
-        return "", []
+    if proc.returncode != 0:
+        raise RuntimeError(f"git ls-files failed: {os.fsdecode(proc.stderr).strip()}")
 
     parts: list[str] = []
     skipped: list[dict[str, str]] = []
@@ -350,7 +417,10 @@ def _collect_untracked_diffs(
     for raw_name in proc.stdout.split(b"\x00"):
         if not raw_name:
             continue
-        rel_path = Path(raw_name.decode("utf-8", errors="replace")).as_posix()
+        try:
+            rel_path = Path(raw_name.decode("utf-8")).as_posix()
+        except UnicodeDecodeError as exc:
+            raise RuntimeError(f"Untracked path is not UTF-8: {raw_name!r}") from exc
         if filters and not matches_path_filters(rel_path, filters):
             skipped.append({"file": rel_path, "reason": "outside_path_filter"})
             continue
@@ -362,9 +432,7 @@ def _collect_untracked_diffs(
             if has_generated_header(repo, rel_path):
                 skipped.append({"file": rel_path, "reason": "generated_header"})
                 continue
-        block = _format_untracked_file_diff(repo, rel_path)
-        if block:
-            parts.append(block)
+        parts.append(_format_untracked_file_diff(repo, rel_path))
     return "".join(parts), skipped
 
 

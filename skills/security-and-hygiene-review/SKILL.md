@@ -1,6 +1,6 @@
 ---
 name: security-and-hygiene-review
-description: Audit changed code and config for concrete security vulnerabilities, auth/permission gaps, injection vectors, unsafe shell/deserialization, and secret/PII leakage. Use as an atomic pass inside pr-review.
+description: Audit changed code and config for concrete security vulnerabilities, auth/permission gaps, injection vectors, unsafe shell/deserialization, and secret/PII leakage. Use as an atomic pass inside review-changes.
 ---
 
 # Security & Hygiene Review

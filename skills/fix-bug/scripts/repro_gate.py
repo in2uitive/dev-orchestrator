@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -52,24 +53,66 @@ def _head_sha(repo: Path) -> str:
 def _working_changes(repo: Path) -> tuple[list[str], list[str]]:
     """Return (test_files, non_test_files) modified or untracked in the working tree."""
     proc = subprocess.run(
-        ["git", "status", "--porcelain", "-uall"], cwd=repo, capture_output=True, text=True, check=False
+        ["git", "status", "--porcelain=v1", "-z", "-uall", "--ignore-submodules=none"],
+        cwd=repo, capture_output=True, check=False,
     )
     if proc.returncode != 0:
-        raise ValueError(f"git status failed: {proc.stderr.strip()}")
+        raise ValueError(f"git status failed: {os.fsdecode(proc.stderr).strip()}")
     tests, non_tests = set(), set()
-    for raw in proc.stdout.splitlines():
-        if len(raw) < 4:
+    # NUL-delimited porcelain preserves quoted names and emits both paths of a rename.
+    entries = iter(os.fsdecode(proc.stdout).split("\0"))
+    for entry in entries:
+        if not entry:
             continue
-        for part in raw[3:].split(" -> "):
-            path = part.strip().strip('"')
-            if path and not shared_diff.ignore_reason(path):
+        paths = [entry[3:]]
+        if any(code in entry[:2] for code in "RC"):
+            paths.append(next(entries))
+        for path in paths:
+            # Exclude untracked build output and caches, never tracked edits.
+            if entry[:2] != "??" or not shared_diff.ignore_reason(path):
                 (tests if shared_diff.is_test_file(path) else non_tests).add(path)
     return sorted(tests), sorted(non_tests)
+
+
+def _repro_tests(repo: Path, report: dict[str, Any], explicit: list[str]) -> list[str]:
+    """Select named reproduction files without widening scope to all dirty tests."""
+    command = report["command"]
+    if explicit and not command:
+        raise ValueError("--repro-test requires --repro-cmd")
+    if not command:
+        return []
+
+    candidates = {
+        path for path in report["changed_test_files"]
+        if (repo / path).is_file() and not (repo / path).is_symlink()
+    }
+    if explicit:
+        selected = {Path(p).as_posix() for p in explicit}
+        if not selected <= candidates:
+            raise ValueError("--repro-test must name a changed test file relative to --repo")
+        return sorted(selected)
+
+    # Match direct paths (including pytest node IDs) and Python dotted test selectors.
+    args = shlex.split(command)
+    named = {repo / arg.split("::", 1)[0] for arg in args}
+    selected = set()
+    for path in candidates:
+        if repo / path in named:
+            selected.add(path)
+        elif path.endswith(".py"):
+            module = path[:-3].replace("/", ".")
+            if any(arg == module or arg.startswith(module + ".") for arg in args):
+                selected.add(path)
+    return sorted(selected)
 
 
 def _run_repro_command(
     repo: Path, cmd: str, expected_failure_regex: str | None, timeout_seconds: int
 ) -> tuple[int, str, list[str]]:
+    try:
+        pattern = re.compile(expected_failure_regex, re.MULTILINE) if expected_failure_regex else None
+    except (re.error, OverflowError, RecursionError) as exc:
+        raise ValueError(f"invalid --expected-failure-regex: {exc}") from exc
     try:
         proc = subprocess.run(
             shlex.split(cmd), cwd=repo, capture_output=True, text=True, timeout=timeout_seconds, check=False
@@ -84,7 +127,7 @@ def _run_repro_command(
         errors.append("repro command exited 0 on baseline; bug must fail before editing production code")
     elif proc.returncode == 127:
         errors.append("repro command exited 127 (command not found); verify the test command is executable")
-    elif expected_failure_regex and not re.search(expected_failure_regex, combined, re.MULTILINE):
+    elif pattern and not pattern.search(combined):
         errors.append(f"repro failure output did not match --expected-failure-regex /{expected_failure_regex}/")
     return proc.returncode, snippet, errors
 
@@ -124,8 +167,16 @@ def evaluate_repro(
     )
     mode, exit_code, proof, artifact_path = "command", None, "", None
     if repro_cmd and repro_cmd.strip():
-        exit_code, proof, cmd_errors = _run_repro_command(repo, repro_cmd.strip(), expected_failure_regex, timeout_seconds)
-        errors.extend(cmd_errors)
+        if not non_test_files:
+            exit_code, proof, cmd_errors = _run_repro_command(
+                repo, repro_cmd.strip(), expected_failure_regex, timeout_seconds
+            )
+            errors.extend(cmd_errors)
+            _, non_test_files = _working_changes(repo)
+            if non_test_files:
+                errors.append(f"production/non-test files changed during repro: {', '.join(non_test_files)}")
+            if _head_sha(repo) != sha:
+                errors.append("HEAD changed during repro. Rerun on the original baseline.")
     elif runtime_repro_missing:
         mode = "runtime_evidence"
         errors.append("cited --runtime-repro file does not exist")
@@ -172,9 +223,14 @@ def _build_bug_acs(slug: str, tier: str, repro_cmd: str, regression_cmd: str) ->
 def _validate_spec_inputs(slug: str, allowed_paths: list[str], max_diff_lines: int, max_files: int) -> list[str]:
     if not slug or not SLUG_RE.match(slug):
         raise ValueError("invalid --slug: must match ^[a-z0-9][a-z0-9-]*$")
-    clean_paths = [p.strip() for p in allowed_paths if isinstance(p, str) and p.strip()]
-    if not clean_paths:
-        raise ValueError("--emit-spec requires at least one --allowed-path")
+    if not all(shared_diff.is_repo_relative_path(p) for p in allowed_paths):
+        raise ValueError("--allowed-path must name a file or directory relative to --repo")
+    # Preserve a trailing slash for directory-based risk rules (e.g. routes/).
+    clean_paths = list(dict.fromkeys(
+        Path(p).as_posix() + ("/" if p.endswith("/") else "") for p in allowed_paths
+    ))
+    if all(shared_diff.is_test_scope(p) for p in clean_paths):
+        raise ValueError("--emit-spec requires at least one non-test --allowed-path for the fix")
     if not (20 <= max_diff_lines <= 1000):
         raise ValueError("--max-diff-lines must be between 20 and 1000")
     if not (1 <= max_files <= 25):
@@ -239,6 +295,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--title", help="Optional bug title used with --emit-spec")
     parser.add_argument("--problem", help="Optional root-cause/symptom summary used with --emit-spec")
     parser.add_argument("--allowed-path", action="append", default=[], help="Allowed fix path (repeatable)")
+    parser.add_argument(
+        "--repro-test", action="append", default=[],
+        help="Changed test path relative to --repo for an opaque command (repeatable)",
+    )
     parser.add_argument("--regression-cmd", help="Optional regression test command for AC-2 in emitted spec")
     parser.add_argument("--max-diff-lines", type=int, default=200, help="Max diff lines for emitted bug slice")
     parser.add_argument("--max-files", type=int, default=6, help="Max files for emitted bug slice")
@@ -249,14 +309,16 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         runtime_repro, missing_rt = _load_runtime_repro(args.runtime_repro)
+        repo = Path(args.repo).resolve()
         report = evaluate_repro(
-            Path(args.repo).resolve(), repro_cmd=args.repro_cmd,
+            repo, repro_cmd=args.repro_cmd,
             expected_failure_regex=args.expected_failure_regex, runtime_repro=runtime_repro,
             runtime_repro_missing=missing_rt, timeout_seconds=args.timeout,
         )
         if args.emit_spec and report["repro_verified"]:
+            tests = _repro_tests(repo, report, args.repro_test)
             spec = build_bug_spec(
-                slug=args.slug or "", allowed_paths=args.allowed_path, title=args.title,
+                slug=args.slug or "", allowed_paths=args.allowed_path + tests, title=args.title,
                 problem=args.problem, repro_cmd=args.repro_cmd, regression_cmd=args.regression_cmd,
                 max_diff_lines=args.max_diff_lines, max_files=args.max_files,
             )

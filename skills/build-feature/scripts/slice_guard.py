@@ -4,7 +4,7 @@
 Zero external dependencies (Python 3.10+ stdlib only).
 
 Hard blocks (exit code 2):
-  1. File-boundary lock: changed files must stay within slice.allowed_paths (or test files).
+  1. File-boundary lock: changed files must stay within slice.allowed_paths, including tests.
   2. Atomic size cap: diff lines <= slice.max_diff_lines and files <= slice.max_files.
   3. Test anti-gaming: detects newly added test skips/xfails or net deleted assertions in existing tests.
 
@@ -40,6 +40,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 from shared import config as shared_config  # noqa: E402
 from shared import git_diff as shared_diff  # noqa: E402
+from shared.retry_budget import RetryBudget, add_retry_flags  # noqa: E402
+from shared.snapshot import review_digest, slice_snapshot  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
 
@@ -56,9 +58,7 @@ TS_FUNC_RE = re.compile(
 
 
 def matches_allowed_paths(file_path: str, allowed_paths: list[str]) -> bool:
-    if shared_diff.is_test_file(file_path):
-        return True
-    return shared_diff.matches_path_filters(file_path, allowed_paths)
+    return bool(allowed_paths) and shared_diff.matches_path_filters(file_path, allowed_paths)
 
 
 def check_test_anti_gaming(file_path: str, diff_block: str) -> list[dict[str, Any]]:
@@ -286,6 +286,9 @@ def evaluate_slice(
     if config_path is not None and config_path.exists():
         _, custom_ignores = shared_config.load_repo_config(config_path)
 
+    # Patch fixtures and alternate bases cannot certify a working-tree commit.
+    snapshot = slice_snapshot(repo, spec, slice_id) if diff_file is None and base_ref == "HEAD" else None
+    untracked_skipped: list[dict[str, str]] = []
     if diff_file is not None:
         raw_diff = diff_file.read_text(encoding="utf-8")
     else:
@@ -295,6 +298,7 @@ def evaluate_slice(
             "HEAD",
             scope="working",
             custom_ignores=custom_ignores,
+            untracked_skipped_out=untracked_skipped,
         )
 
     all_blocks = shared_diff.split_diff_by_file(raw_diff)
@@ -305,7 +309,8 @@ def evaluate_slice(
     )
 
     changed_files = [path for path, _ in kept_blocks]
-    total_diff_lines = sum(len(block.splitlines()) for _, block in kept_blocks)
+    # Count a rename once even though both paths must pass the boundary check.
+    total_diff_lines = sum(len(block.splitlines()) for block in {b for _, b in kept_blocks})
     max_diff_lines = int(sl.get("max_diff_lines", 500))
     max_files = int(sl.get("max_files", 8))
 
@@ -350,9 +355,9 @@ def evaluate_slice(
 
         if shared_diff.is_test_file(path) or shared_diff.is_doc_only_file(path):
             continue
-        full_path = repo / path
-        if not full_path.is_file():
+        if "\nBinary files " in block or not shared_diff.regular_worktree_file(repo, path):
             continue
+        full_path = repo / path
         try:
             source = full_path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -386,8 +391,10 @@ def evaluate_slice(
         "slug": spec["slug"],
         "slice_id": slice_id,
         "passed": len(hard_violations) == 0,
+        "snapshot": snapshot,
+        "review_digest": review_digest(kept_blocks),
         "changed_files": changed_files,
-        "skipped_files": skipped_files,
+        "skipped_files": untracked_skipped + skipped_files,
         "total_diff_lines": total_diff_lines,
         "limits": {
             "max_diff_lines": max_diff_lines,
@@ -397,36 +404,6 @@ def evaluate_slice(
         "hard_violations": hard_violations,
         "soft_warnings": soft_warnings,
     }
-
-
-def update_retry_state(
-    state_path: Path,
-    slice_id: str,
-    *,
-    passed: bool,
-    failure_summary: str,
-    max_retries: int,
-) -> tuple[int, bool]:
-    """Update slice retry counter in state.json. Returns (new_retries, exhausted)."""
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    retries = 0
-    exhausted = False
-    for entry in state.get("slices", []):
-        if entry["id"] != slice_id:
-            continue
-        if passed:
-            entry["last_failure"] = None
-            retries = int(entry.get("retries", 0))
-        else:
-            retries = int(entry.get("retries", 0)) + 1
-            entry["retries"] = retries
-            entry["last_failure"] = failure_summary
-            if retries >= max_retries:
-                entry["status"] = "blocked"
-                exhausted = True
-        break
-    state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-    return retries, exhausted
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -446,13 +423,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-fn-lines", type=int, default=60)
     parser.add_argument("--max-nesting", type=int, default=4)
     parser.add_argument("--max-complexity", type=int, default=10)
-    parser.add_argument("--state", help="Optional path to state.json to track bounded retries")
-    parser.add_argument(
-        "--max-retries",
-        type=int,
-        default=3,
-        help="Hard retry cap before exiting with code 4 (default: 3)",
-    )
+    add_retry_flags(parser)
     parser.add_argument(
         "--out",
         help="Optional path to save slice_guard JSON report (e.g., to feed soft_warnings into preflight.py)",
@@ -465,7 +436,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+        spec_bytes = Path(args.spec).read_bytes()
+        spec = json.loads(spec_bytes)
+        budget = RetryBudget(args, spec, spec_bytes) if args.state else None
+        if budget and budget.exhausted:
+            print(budget.stop_notice())
+            return 4
         report = evaluate_slice(
             Path(args.repo).resolve(),
             spec,
@@ -477,30 +453,12 @@ def main(argv: list[str] | None = None) -> int:
             max_nesting=args.max_nesting,
             max_complexity=args.max_complexity,
         )
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        if budget:
+            summary = "; ".join(v["detail"] for v in report["hard_violations"][:3])
+            report.update(budget.record(None if report["passed"] else summary))
+    except (OSError, ValueError, RuntimeError) as exc:
         print(f"slice_guard error: {exc}", file=sys.stderr)
         return 1
-
-    exhausted = False
-    if args.state:
-        state_path = Path(args.state)
-        summary = "; ".join(v["detail"] for v in report["hard_violations"][:3])
-        retries, exhausted = update_retry_state(
-            state_path,
-            args.slice,
-            passed=report["passed"],
-            failure_summary=summary,
-            max_retries=args.max_retries,
-        )
-        report["retries"] = retries
-        report["max_retries"] = args.max_retries
-        report["retry_budget_exhausted"] = exhausted
-        if exhausted:
-            report["escalation_options"] = [
-                "narrow_or_split_slice",
-                "update_spec_or_allowed_paths",
-                "revert_slice",
-            ]
 
     serialized = json.dumps(report, indent=2) + "\n"
     if args.out:
@@ -508,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(serialized, encoding="utf-8")
     sys.stdout.write(serialized)
-    if exhausted:
+    if report.get("retry_budget_exhausted"):
         return 4
     return 0 if report["passed"] else 2
 

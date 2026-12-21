@@ -10,7 +10,8 @@
     },
     {
       "name": "python-tests",
-      "command": "pytest -q"
+      "command": "pytest -q",
+      "timeout_seconds": 300
     }
   ],
   "ignore": [

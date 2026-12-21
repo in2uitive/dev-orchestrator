@@ -1,6 +1,6 @@
 ---
 name: test-integrity-review
-description: Audit tests and test coverage in a diff for anti-gaming patterns, weakened assertions, tautological mocks, and missing regression or failure-path tests. Use as an atomic pass inside pr-review.
+description: Audit tests and test coverage in a diff for anti-gaming patterns, weakened assertions, tautological mocks, and missing regression or failure-path tests. Use as an atomic pass inside review-changes.
 ---
 
 # Test Integrity Review

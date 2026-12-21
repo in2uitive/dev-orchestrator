@@ -13,11 +13,20 @@
     "results"
   ],
   "properties": {
+    "snapshot": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Spec, slice, HEAD and working tree fingerprint for commit approval."
+    },
     "schema_version": { "type": "string", "const": "1.0" },
     "slug": { "type": "string" },
     "slice_id": { "type": "string" },
     "evaluated_at": { "type": "string" },
     "all_passed": { "type": "boolean" },
+    "retries": { "type": "integer", "minimum": 0 },
+    "max_retries": { "type": "integer", "minimum": 1 },
+    "retry_budget_exhausted": { "type": "boolean" },
+    "escalation_options": { "type": "array", "items": { "type": "string" } },
     "results": {
       "type": "array",
       "items": {
@@ -37,6 +46,8 @@
           },
           "command": { "type": ["string", "null"] },
           "exit_code": { "type": ["integer", "null"] },
+          "run_id": { "type": "string" },
+          "observed_value": { "type": "string" },
           "proof": { "type": ["string", "null"] },
           "artifact_path": { "type": ["string", "null"] },
           "recorded_at": { "type": ["string", "null"] },

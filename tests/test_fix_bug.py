@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,76 @@ def _add_failing_repro(repo: Path) -> str:
         encoding="utf-8",
     )
     return f"{sys.executable} -m unittest tests.test_repro -v"
+
+
+class TestReproBaseline(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "repo"
+        self.sha = _init_repo(self.repo)
+        self.spec = self.repo.parent / "spec.json"
+
+    def run_failing_test(self, action: str, pattern: str = "expected failure") -> subprocess.CompletedProcess[str]:
+        test = "tests/test_repro.py"
+        (self.repo / test).write_text(
+            f"from pathlib import Path\nimport subprocess\n{action}\nraise AssertionError('expected failure')\n"
+        )
+        return subprocess.run(
+            [sys.executable, REPRO_GATE, "--repo", self.repo, "--repro-cmd", shlex.join([sys.executable, test]),
+             "--expected-failure-regex", pattern, "--emit-spec", self.spec,
+             "--slug", "div-zero", "--allowed-path", "src/calc.py"],
+            capture_output=True, text=True,
+        )
+
+    def test_source_edits_during_failure_block_reproduction_and_spec(self) -> None:
+        proc = self.run_failing_test("Path('src/calc.py').write_text('edited')\nPath('src/new.py').touch()")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        report = json.loads(proc.stdout)
+        self.assertFalse(report["repro_verified"])
+        self.assertEqual(report["exit_code"], 1)
+        self.assertEqual(report["non_test_files"], ["src/calc.py", "src/new.py"])
+        self.assertIn("src/calc.py", " ".join(report["errors"]))
+        self.assertFalse(self.spec.exists())
+
+    def test_review_ignore_patterns_do_not_hide_tracked_source_changes(self) -> None:
+        _git(self.repo, "mv", "src/calc.py", "src/calc.generated.py")
+        _git(self.repo, "commit", "-m", "track generated source")
+        proc = self.run_failing_test("Path('src/calc.generated.py').write_text('edited')")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["non_test_files"], ["src/calc.generated.py"])
+
+    def test_head_change_blocks_even_with_a_clean_production_diff(self) -> None:
+        proc = self.run_failing_test(
+            "subprocess.run(['git', 'commit', '--allow-empty', '-m', 'move fixture HEAD'], check=True)"
+        )
+        self.assertNotEqual(_git(self.repo, "rev-parse", "HEAD"), self.sha)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["baseline_sha"], self.sha)
+        self.assertEqual(report["non_test_files"], [])
+        self.assertIn("HEAD", " ".join(report["errors"]))
+        self.assertFalse(self.spec.exists())
+
+    def test_dirty_production_baseline_skips_command(self) -> None:
+        (self.repo / "src/calc.py").write_text("edited")
+        proc = self.run_failing_test("Path('tests/ran').touch()")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertFalse((self.repo / "tests/ran").exists())
+        report = json.loads(proc.stdout)
+        self.assertIsNone(report["exit_code"])
+        self.assertEqual(report["non_test_files"], ["src/calc.py"])
+        self.assertFalse(self.spec.exists())
+
+    def test_invalid_failure_regex_rejected_before_launch(self) -> None:
+        for regex in ("[", "x{999999999999}"):
+            with self.subTest(regex=regex):
+                proc = self.run_failing_test("Path('tests/ran').touch()", regex)
+                self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+                self.assertFalse((self.repo / "tests/ran").exists())
+                self.assertIn("--expected-failure-regex", proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertFalse(self.spec.exists())
 
 
 class TestReproGate(unittest.TestCase):

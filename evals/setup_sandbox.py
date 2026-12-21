@@ -83,7 +83,7 @@ def create_sandbox(target_dir: Path, *, force: bool = False) -> Path:
         "    def test_format_username(self):\n"
         "        self.assertEqual(format_username('  Alice  '), 'alice')\n\n"
         "    def test_is_valid_token(self):\n"
-        "        self.assertTrue(is_valid_token('tok_abc'))\n"
+        "        self.assertTrue(is_valid_token('tok_abcdefgh'))\n"
         "        self.assertFalse(is_valid_token('bad'))\n",
         encoding="utf-8",
     )

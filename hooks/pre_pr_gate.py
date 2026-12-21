@@ -23,7 +23,7 @@ def main() -> int:
     preflight_script = (
         Path(__file__).resolve().parent.parent
         / "skills"
-        / "pr-review"
+        / "review-changes"
         / "scripts"
         / "preflight.py"
     )

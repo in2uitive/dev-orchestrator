@@ -6,6 +6,20 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "skill_name", "status", "findings"],
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "issues_found" } } },
+      "then": { "properties": { "findings": { "minItems": 1 } } },
+      "else": { "properties": { "findings": { "maxItems": 0 } } }
+    },
+    {
+      "if": { "properties": { "status": { "const": "not_applicable" } } },
+      "then": {
+        "required": ["summary"],
+        "properties": { "summary": { "pattern": "\\S" } }
+      }
+    }
+  ],
   "properties": {
     "schema_version": {
       "type": "string",
@@ -14,6 +28,7 @@
     "skill_name": {
       "type": "string",
       "minLength": 1,
+      "maxLength": 80,
       "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
     "status": {
@@ -22,7 +37,7 @@
     },
     "summary": {
       "type": "string",
-      "description": "Optional one-line note when status is pass or not_applicable."
+      "description": "Required reason for not_applicable, optional one-line note otherwise."
     },
     "findings": {
       "type": "array",
@@ -44,7 +59,9 @@
           "id": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable skill-local identifier such as READ-01 or EDGE-02."
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable identifier such as READ-01 or EDGE-02. Each surfaced finding must have a unique ID across the review."
           },
           "severity": {
             "type": "string",
@@ -68,7 +85,7 @@
             ],
             "minItems": 2,
             "maxItems": 2,
-            "description": "Inclusive [start_line, end_line] in the new file, grounded in diff_scope.file_line_ranges."
+            "description": "Inclusive [start_line, end_line] grounded in diff_scope.file_line_ranges. Use old lines for deleted files and rename sources, new lines otherwise."
           },
           "symbol": {
             "type": ["string", "null"],

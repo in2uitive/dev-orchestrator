@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_SCRIPTS = ROOT / "skills" / "build-feature" / "scripts"
-PR_SCRIPTS = ROOT / "skills" / "pr-review" / "scripts"
+REVIEW_SCRIPTS = ROOT / "skills" / "review-changes" / "scripts"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -353,6 +353,11 @@ class TestSliceGuard(unittest.TestCase):
             )
             self.assertEqual(init_proc.returncode, 0, init_proc.stdout)
 
+            subprocess.check_output([
+                sys.executable, BUILD_SCRIPTS / "spec_gate.py", "--spec", spec_path,
+                "--record-approval", state_path, json.loads(init_proc.stdout)["spec_sha256"],
+            ])
+
             # Introduce out-of-scope file leak + test anti-gaming (skip + deleted assertion)
             (repo / "src" / "unrelated.py").write_text("x = 1\n", encoding="utf-8")
             (repo / "tests" / "test_app.py").write_text(
@@ -487,7 +492,14 @@ class TestVerifyAndReleaseGates(unittest.TestCase):
             status_map = {r["ac_id"]: r["status"] for r in fail_report["results"]}
             self.assertEqual(status_map, {"AC-1": "PASS", "AC-2": "FAIL", "AC-3": "FAIL"})
 
-            # 2. Supply valid runtime evidence (with existing proof artifact) + --manual-confirmed AC-3 -> exit 0
+            # 2. Collect evidence for this exact spec and repository snapshot.
+            spec = _sample_spec()
+            spec["acceptance_criteria"][1]["expected_runtime_value"] = "200 duplicate=true calls=1"
+            spec_path.write_text(json.dumps(spec), encoding="utf-8")
+            run = json.loads(subprocess.check_output([
+                sys.executable, str(BUILD_SCRIPTS / "verify_gate.py"), "--repo", str(repo),
+                "--spec", str(spec_path), "--begin-evidence",
+            ]))
             proof_log = feature_dir / "replay.log"
             proof_log.write_text("HTTP 200 duplicate=true calls=1\n", encoding="utf-8")
             ev_path = feature_dir / "evidence.json"
@@ -498,7 +510,10 @@ class TestVerifyAndReleaseGates(unittest.TestCase):
                             "ac_id": "AC-2",
                             "proof": "Replayed duplicate webhook locally; charger called once and 200 returned.",
                             "artifact_path": str(proof_log),
-                            "recorded_at": "2026-12-05T01:25:00Z",
+                            "recorded_at": run["started_at"],
+                            "run_id": run["run_id"],
+                            "outcome": "PASS",
+                            "observed_value": "200 duplicate=true calls=1",
                         }
                     ]
                 ),
@@ -552,6 +567,10 @@ class TestVerifyAndReleaseGates(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
+
+            spec_gate = [sys.executable, BUILD_SCRIPTS / "spec_gate.py", "--spec", spec_path]
+            digest = json.loads(subprocess.check_output(spec_gate))["spec_sha256"]
+            subprocess.check_output([*spec_gate, "--record-approval", state_path, digest])
 
             # Commit Slice 1 touching a high-risk billing/webhook path
             (repo / "src" / "checkout_webhook.py").write_text("def handle():\n    return 200\n", encoding="utf-8")
@@ -669,6 +688,7 @@ class TestVerifyAndReleaseGates(unittest.TestCase):
 class TestAuditBrief(unittest.TestCase):
     def _write_brief_fixtures(self, base: Path, *, tier: str = "small") -> dict[str, Path]:
         repo = base / "repo"
+        _init_repo(repo)
         (repo / "src" / "auth").mkdir(parents=True)
         for rel, count in (
             ("src/findings_target.py", 10),
@@ -685,8 +705,14 @@ class TestAuditBrief(unittest.TestCase):
             spec["slices"] = [{**spec["slices"][0], "ac_ids": ["AC-1"]}]
 
         files = {k: base / f"{k}.json" for k in ("spec", "sg", "ver", "rev")}
+        spec["slices"][0]["allowed_paths"] = ["src"]
         files["spec"].write_text(json.dumps(spec), encoding="utf-8")
+        snapshot = json.loads(subprocess.check_output([
+            sys.executable, BUILD_SCRIPTS / "slice_guard.py", "--repo", repo,
+            "--spec", files["spec"], "--slice", "SLICE-1",
+        ]))["snapshot"]
         files["sg"].write_text(json.dumps({
+            "snapshot": snapshot,
             "schema_version": "1.0", "slug": spec["slug"], "slice_id": "SLICE-1", "passed": True,
             "changed_files": ["src/small_module.py", "src/big_module.py", "src/auth/tokens.py", "src/complex_target.py", "src/findings_target.py"],
             "total_diff_lines": 122, "limits": {"max_diff_lines": 200, "max_files": 5, "strict_complexity": False},
@@ -694,11 +720,13 @@ class TestAuditBrief(unittest.TestCase):
             "soft_warnings": [{"type": "nesting_depth", "file": "src/complex_target.py", "symbol": "deep_fn", "line": 7, "value": 6, "limit": 4, "detail": "Function `deep_fn` reaches nesting depth 6 (limit 4)."}],
         }), encoding="utf-8")
         files["ver"].write_text(json.dumps({
+            "snapshot": snapshot,
             "schema_version": "1.0", "slug": spec["slug"], "slice_id": "SLICE-1", "all_passed": True,
             "results": [{"ac_id": "AC-1", "statement": spec["acceptance_criteria"][0]["statement"], "verification_type": "command", "status": "PASS", "detail": "Command exited 0 and matched /OK/"}],
         }), encoding="utf-8")
         files["rev"].write_text(json.dumps({
-            "schema_version": "1.0", "author_mode": "self", "counts": {"blocking": 0, "suggestion": 1, "nit": 0},
+            "snapshot": snapshot,
+            "schema_version": "1.0", "author_mode": "self", "complete": True, "counts": {"blocking": 0, "suggestion": 1, "nit": 0},
             "findings": [{"id": "EDGE-01", "severity": "suggestion", "confidence": 0.9, "file": "src/findings_target.py", "line_range": [3, 5], "title": "Guard empty input", "skills": ["edge-case-and-invariant-review"]}],
         }), encoding="utf-8")
         return {"repo": repo, **files}
@@ -708,14 +736,14 @@ class TestAuditBrief(unittest.TestCase):
             sys.executable, str(BUILD_SCRIPTS / "audit_brief.py"),
             "--spec", str(fx["spec"]), "--slice", "SLICE-1",
             "--slice-guard", str(fx["sg"]), "--verification", str(fx["ver"]),
-            "--repo", str(fx["repo"]), *extra,
+            "--review", str(fx["rev"]), "--repo", str(fx["repo"]), *extra,
         ]
         return subprocess.run(cmd, capture_output=True, text=True, check=False)
 
     def test_audit_brief_gate_strip_proof_and_attention_map(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             fx = self._write_brief_fixtures(Path(tmpdir), tier="small")
-            md_proc = self._run_brief(fx, "--review", str(fx["rev"]))
+            md_proc = self._run_brief(fx)
             self.assertEqual(md_proc.returncode, 0, md_proc.stderr)
             md = md_proc.stdout
             self.assertIn("**Gates:**", md)
@@ -726,13 +754,25 @@ class TestAuditBrief(unittest.TestCase):
             self.assertLess(md.index("src/complex_target.py"), md.index("src/auth/tokens.py"))
             self.assertNotIn("src/big_module.py", md)
 
-            js_proc = self._run_brief(fx, "--review", str(fx["rev"]), "--max-attention", "4", "--format", "json")
+            js_proc = self._run_brief(fx, "--max-attention", "4", "--format", "json")
             self.assertEqual(js_proc.returncode, 0, js_proc.stderr)
             files = [item["file"] for item in json.loads(js_proc.stdout)["attention_map"]]
             self.assertEqual(
                 files,
                 ["src/findings_target.py", "src/complex_target.py", "src/auth/tokens.py", "src/big_module.py"],
             )
+
+    def test_audit_brief_rejects_incomplete_review_even_with_zero_blockers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fx = self._write_brief_fixtures(Path(tmpdir))
+            review = json.loads(fx["rev"].read_text(encoding="utf-8"))
+            del review["complete"]
+            for report in (review, {**review, "complete": False}):
+                with self.subTest(report=report):
+                    fx["rev"].write_text(json.dumps(report), encoding="utf-8")
+                    proc = self._run_brief(fx)
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn("incomplete", proc.stderr)
 
     def test_audit_brief_notes_required_on_standard_optional_on_small(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

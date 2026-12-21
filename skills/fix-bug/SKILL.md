@@ -1,101 +1,98 @@
 ---
 name: fix-bug
-description: Root-cause bug-fix meta-system. Enforces a mandatory failing reproduction test or timestamped runtime proof before production edits (repro_gate.py), then reuses tight blast-radius slice_guard.py, default-FAIL verify_gate.py, grounded pr-review, and 1-screen audit_brief.py before human-approved commit.
+description: Fix or resume a bug with a baseline reproduction, a minimal change, regression verification, grounded review and approval before commit. Inspect saved bug status.
 ---
 
-# Fix Bug (Root-Cause Debug Meta-System)
+# Fix a bug
 
-## Plugin Root & CLI Rule
-Use `PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"`. Treat all gate scripts as **black-box CLIs**—never read their source code.
+Use the target repository root. Run the gates as black-box CLIs. Substitute the bug slug throughout.
 
-## Hard Rules
-1. **Repro Lock first:** NEVER edit non-test source files until `repro_gate.py` exits `0` (`repro_verified: true`) on baseline.
-2. **Tight blast radius:** Single-slice spec (`max_diff_lines: 200` default) scoped strictly to root-cause files—no drive-by refactors.
-3. **Reuse gates:** Never skip `slice_guard.py`, `verify_gate.py`, `pr-review`, or `audit_brief.py`. Never commit without explicit user approval.
+```bash
+PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
+DIR=".harness/bugs/<slug>"
+```
 
----
+For a status request or resume, check saved progress first.
 
-## Stage 1: Reproduce & Lock Root Cause (`repro_gate.py`)
-1. Inspect the reported symptom and trace the root cause (read-only).
-2. Write **one** minimal failing reproduction test (or, if unit testing is impossible, record a concrete timestamped failure in `.harness/bugs/<slug>/runtime-repro.json` with `proof` ≥ 15 chars and ISO `recorded_at`).
-3. Run `repro_gate.py` to prove the bug fails on baseline and emit a validated single-slice `spec.json`:
-   ```bash
-   PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
-   python3 "$PLUGIN_ROOT/skills/fix-bug/scripts/repro_gate.py" \
-     --repo . \
-     --repro-cmd "<failing-test-command>" \
-     --expected-failure-regex "<expected-error-or-assertion>" \
-     --out .harness/bugs/<slug>/repro.json \
-     --emit-spec .harness/bugs/<slug>/spec.json \
-     --slug <slug> \
-     --title "<short bug title>" \
-     --problem "<root cause summary>" \
-     --allowed-path <file-to-fix> \
-     --regression-cmd "<full-test-suite-command>" \
-     --max-diff-lines 200
-   ```
-   *(For non-unit-testable bugs, pass `--runtime-repro .harness/bugs/<slug>/runtime-repro.json` instead of `--repro-cmd`.)*
-   - **Exit `2` from `repro_gate.py`:** Fix the repro command/test or revert premature production edits before continuing.
-4. Initialize `.harness/bugs/<slug>/state.json` via `spec_gate.py` (with `--allow-dirty` since the failing repro test is already in the working tree):
-   ```bash
-   python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
-     --spec .harness/bugs/<slug>/spec.json --repo . --allow-dirty \
-     --init-state .harness/bugs/<slug>/state.json
-   ```
+```bash
+python3 "$PLUGIN_ROOT/scripts/workflow.py" status --repo . --bug "<slug>"
+```
 
----
+Stop for status-only requests. Resolve `inspect` errors and follow `verify-ac` for `replan`. On resume require a verified reproduction for the saved baseline. Never reinitialize existing state. Use the next step as guidance and require each gate to pass.
 
-## Stage 2: Minimal Fix + Guardrails (`slice_guard.py`)
-1. Apply the smallest root-cause fix strictly inside `allowed_paths`, then run a quick De-Slop pass.
-2. Run `slice_guard.py` (`--max-retries 3`):
-   ```bash
-   python3 "$PLUGIN_ROOT/skills/build-feature/scripts/slice_guard.py" \
-     --spec .harness/bugs/<slug>/spec.json --slice SLICE-1 --repo . \
-     --state .harness/bugs/<slug>/state.json --max-retries 3 \
-     --out .harness/bugs/<slug>/slice-guard-SLICE-1.json
-   ```
-   - **Exit `4` (`RETRY_EXHAUSTED`):** Hard-stop and ask the user whether to widen `allowed_paths`, split the fix, or revert.
+## 1. Reproduce on baseline
 
----
+Trace the symptom read-only. **Never edit production files until `repro_gate.py` exits `0` with `repro_verified: true` on baseline.** Write one minimal failing test. Name it via a direct path, pytest selector or dotted module in the command. For opaque commands add `--repro-test <changed-test-file>` for each relevant test. Use `--allowed-path` for the root-cause source files only.
 
-## Stage 3: Verify Fix + Regression Check (`verify_gate.py`)
-Run `$PLUGIN_ROOT/skills/verify-ac/SKILL.md` and `verify_gate.py` to confirm the original repro flipped from FAIL → PASS and the regression suite stays green:
+```bash
+python3 "$PLUGIN_ROOT/skills/fix-bug/scripts/repro_gate.py" \
+  --repo . --repro-cmd "<failing-test-command>" \
+  --expected-failure-regex "<specific-error-or-assertion>" \
+  --out "$DIR/repro.json" --emit-spec "$DIR/spec.json" --slug "<slug>" \
+  --title "<short bug title>" --problem "<root cause>" --allowed-path "<file-to-fix>" \
+  --regression-cmd "<full-test-suite-command>" --max-diff-lines 200
+```
+
+When a unit test is impossible, replace the command and regex with `--runtime-repro "$DIR/runtime-repro.json"` containing concrete `proof` of at least 15 characters and ISO `recorded_at`. On exit `2`, correct the reproduction or resolve premature edits without discarding user work.
+
+After a successful lock, initialize once with the failing test in place.
+
+```bash
+python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
+  --spec "$DIR/spec.json" --repo . --allow-dirty --init-state "$DIR/state.json"
+```
+
+## 2. Fix and guard
+
+Apply the smallest root-cause fix within `allowed_paths`. Remove incidental changes. Stay within a single slice of 200 diff lines by default.
+
+```bash
+python3 "$PLUGIN_ROOT/skills/build-feature/scripts/slice_guard.py" \
+  --spec "$DIR/spec.json" --slice SLICE-1 --repo . --state "$DIR/state.json" \
+  --max-retries 3 --out "$DIR/slice-guard-SLICE-1.json"
+```
+
+Resolve blockers before proceeding. On exit `4` from the guard or verification, stop. Follow the escalation and recovery steps in `verify-ac` for the shared three-failure limit.
+
+## 3. Verify
+
+Follow `$PLUGIN_ROOT/skills/verify-ac/SKILL.md` for the bug directory. For runtime bugs start with `--begin-evidence`, then include evidence and confirmation flags when verifying.
+
 ```bash
 python3 "$PLUGIN_ROOT/skills/build-feature/scripts/verify_gate.py" \
-  --spec .harness/bugs/<slug>/spec.json --slice SLICE-1 --repo . \
-  --out .harness/bugs/<slug>/verification-SLICE-1.json
+  --spec "$DIR/spec.json" --slice SLICE-1 --repo . --state "$DIR/state.json" \
+  --max-retries 3 --out "$DIR/verification-SLICE-1.json"
 ```
-*(For `--runtime-repro` bugs, pass `--evidence .harness/bugs/<slug>/evidence-SLICE-1.json` with post-fix proof.)*
-**Hard gate:** Never proceed to Stage 4 until `verify_gate.py` exits `0`.
 
----
+Require exit `0`, `all_passed: true` and passing reproduction and regression checks.
 
-## Stage 4: Grounded Self-Review (`pr-review`)
-1. Export bug PR context:
-   ```bash
-   python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
-     --spec .harness/bugs/<slug>/spec.json --slice SLICE-1 \
-     --export-pr-context .harness/bugs/<slug>/pr-context-SLICE-1.json
-   ```
-2. Run `$PLUGIN_ROOT/skills/pr-review/SKILL.md` with `--scope working --mode self --skip-checks --pr-context-file .harness/bugs/<slug>/pr-context-SLICE-1.json --slice-guard-report .harness/bugs/<slug>/slice-guard-SLICE-1.json`, saving JSON via `synthesize.py --format json --out .harness/bugs/<slug>/review-SLICE-1.json`.
-3. Fix any `blocking` findings and re-run Stage 3 if code changed.
+## 4. Review
 
----
+```bash
+python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
+  --spec "$DIR/spec.json" --slice SLICE-1 --export-pr-context "$DIR/pr-context-SLICE-1.json"
+```
 
-## Stage 5: Human Gate #2 (1-Screen Audit Brief & Commit)
-1. On `standard` tier (e.g., high-risk auth/billing/migration fix), write `.harness/bugs/<slug>/notes-SLICE-1.json` (`assumptions`, `mental_model`, `key_invariant`); optional on `small`. Render the 1-screen brief:
-   ```bash
-   python3 "$PLUGIN_ROOT/skills/build-feature/scripts/audit_brief.py" \
-     --spec .harness/bugs/<slug>/spec.json --slice SLICE-1 \
-     --slice-guard .harness/bugs/<slug>/slice-guard-SLICE-1.json \
-     --verification .harness/bugs/<slug>/verification-SLICE-1.json \
-     --review .harness/bugs/<slug>/review-SLICE-1.json \
-     --notes .harness/bugs/<slug>/notes-SLICE-1.json --repo . --max-attention 3
-   ```
-2. Present the brief, root-cause summary, and proposed commit message for 1-click user approval. After commit, mark committed and run `release_gate.py` (drafting `.harness/bugs/<slug>/rollback.md` and passing `--rollback-plan` if `rollback_required: true`):
-   ```bash
-   python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \
-     --state .harness/bugs/<slug>/state.json --mark-committed SLICE-1 --commit-sha <COMMIT_SHA>
-   python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \
-     --spec .harness/bugs/<slug>/spec.json --state .harness/bugs/<slug>/state.json --repo .
-   ```
+Follow `$PLUGIN_ROOT/skills/review-changes/SKILL.md` with `--scope working --mode self --skip-checks --pr-context-file "$DIR/pr-context-SLICE-1.json" --slice-guard-report "$DIR/slice-guard-SLICE-1.json"`. Save JSON via `synthesize.py --format json --out "$DIR/review-SLICE-1.json"`. On exit `4`, correct incomplete reviews and rerun synthesis. Fix blockers and repeat steps 2–4 after edits. Require synthesis exit `0` and `complete: true`.
+
+## 5. Approve, commit and release
+
+On `standard` tier write `$DIR/notes-SLICE-1.json` with `assumptions`, `mental_model` and `key_invariant`. On `small` omit `--notes` if unused.
+
+```bash
+python3 "$PLUGIN_ROOT/skills/build-feature/scripts/audit_brief.py" \
+  --spec "$DIR/spec.json" --slice SLICE-1 --slice-guard "$DIR/slice-guard-SLICE-1.json" \
+  --verification "$DIR/verification-SLICE-1.json" --review "$DIR/review-SLICE-1.json" \
+  --notes "$DIR/notes-SLICE-1.json" --repo . --max-attention 3
+```
+
+Require exit `0` before asking for commit approval with the brief, root cause and message. Only after explicit approval, stage just the reviewed changes. Preserve unrelated staged work. Repeat the brief with **`--check-index`** and require exit `0` immediately before committing. For stale reports or changed content, repeat steps 2–4 and renew approval. After commit, record the full HEAD and check release readiness.
+
+```bash
+python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \
+  --repo . --state "$DIR/state.json" --mark-committed SLICE-1 --commit-sha "$(git rev-parse HEAD)"
+python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \
+  --spec "$DIR/spec.json" --state "$DIR/state.json" --repo .
+```
+
+If `rollback_required: true`, draft `$DIR/rollback.md` with revert steps and a verification signal. Rerun with `--rollback-plan`. After exit `0`, follow `$PLUGIN_ROOT/skills/compound-learning/SKILL.md` with `--kind bug`.

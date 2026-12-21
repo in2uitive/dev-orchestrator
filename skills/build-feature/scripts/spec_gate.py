@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Stage 1-3 deterministic gate: validates spec.json, initializes state.json, and exports pr-context.
+"""Validate specs, track explicit approval across sessions, and export PR context.
 
 Zero external dependencies (Python 3.10+ stdlib only).
 
 Exit codes:
   0  Spec is valid (and baseline/state check succeeded if requested)
-  2  Deterministic spec or clean-baseline violation (JSON report printed to stdout)
+  2  Spec, baseline or approval violation (JSON report printed to stdout)
   1  CLI usage or unreadable input error
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -23,6 +24,9 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from shared.config import validate_ac_command  # noqa: E402
+from shared.git_diff import is_repo_relative_path, is_test_scope  # noqa: E402
+from shared.progress import replace_state  # noqa: E402
 from shared.risk import detect_risk_surfaces  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
@@ -64,9 +68,10 @@ def _has_verifiable_ac(first_ac_ids: list[Any], ac_by_id: dict[str, dict[str, An
 
 
 def _is_passive_layer_only(paths: Any) -> bool:
-    if not isinstance(paths, list) or not paths:
+    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
         return False
-    return all(isinstance(p, str) and bool(PASSIVE_LAYER_RE.search(p)) for p in paths)
+    production = [p for p in paths if not is_test_scope(p)]
+    return bool(production) and all(PASSIVE_LAYER_RE.search(p) for p in production)
 
 
 def _check_tracer_bullet_slice1(
@@ -110,11 +115,11 @@ def validate_spec_with_warnings(spec: Any) -> tuple[list[str], list[str]]:
         errors.append(f"schema_version must be '{SCHEMA_VERSION}'")
 
     slug = spec.get("slug")
-    if not isinstance(slug, str) or not SLUG_RE.match(slug):
+    if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
         errors.append("slug must match ^[a-z0-9][a-z0-9-]*$")
 
     tier = spec.get("tier")
-    if tier not in VALID_TIERS:
+    if not isinstance(tier, str) or tier not in VALID_TIERS:
         errors.append(f"tier must be one of {sorted(VALID_TIERS)}")
 
     if not _is_non_empty_str(spec.get("title")):
@@ -146,7 +151,7 @@ def validate_spec_with_warnings(spec: Any) -> tuple[list[str], list[str]]:
                 errors.append(f"{prefix} must be an object")
                 continue
             ac_id = ac.get("id")
-            if not isinstance(ac_id, str) or not AC_ID_RE.match(ac_id):
+            if not isinstance(ac_id, str) or not AC_ID_RE.fullmatch(ac_id):
                 errors.append(f"{prefix}.id must match ^AC-[0-9]+$")
             elif ac_id in ac_ids:
                 errors.append(f"duplicate acceptance criterion id '{ac_id}'")
@@ -160,19 +165,25 @@ def validate_spec_with_warnings(spec: Any) -> tuple[list[str], list[str]]:
                 errors.append(f"{prefix}.statement is too vague ('{stmt.strip()}')")
 
             kind = ac.get("kind")
-            if kind not in VALID_AC_KINDS:
+            if not isinstance(kind, str) or kind not in VALID_AC_KINDS:
                 errors.append(f"{prefix}.kind must be one of {sorted(VALID_AC_KINDS)}")
             elif kind in ("edge_case", "invariant"):
                 has_non_happy = True
 
             vtype = ac.get("verification_type")
-            if vtype not in VALID_VERIFICATION_TYPES:
+            if "expected_runtime_value" in ac and (
+                vtype != "runtime_evidence" or not _is_non_empty_str(ac["expected_runtime_value"])
+            ):
+                errors.append(f"{prefix}.expected_runtime_value requires a non-empty string on a runtime_evidence AC")
+            if not isinstance(vtype, str) or vtype not in VALID_VERIFICATION_TYPES:
                 errors.append(
                     f"{prefix}.verification_type must be one of {sorted(VALID_VERIFICATION_TYPES)}"
                 )
             elif vtype == "command":
-                if not _is_non_empty_str(ac.get("verify_command")):
-                    errors.append(f"{prefix} ({ac_id}) requires non-empty 'verify_command'")
+                try:
+                    validate_ac_command(ac)
+                except ValueError as exc:
+                    errors.append(f"{prefix} ({ac_id}) {exc}")
             else:
                 if not _is_non_empty_str(ac.get("evidence_prompt")):
                     errors.append(
@@ -199,7 +210,7 @@ def validate_spec_with_warnings(spec: Any) -> tuple[list[str], list[str]]:
                 errors.append(f"{prefix} must be an object")
                 continue
             sid = sl.get("id")
-            if not isinstance(sid, str) or not SLICE_ID_RE.match(sid):
+            if not isinstance(sid, str) or not SLICE_ID_RE.fullmatch(sid):
                 errors.append(f"{prefix}.id must match ^SLICE-[0-9]+$")
             elif sid in slice_ids:
                 errors.append(f"duplicate slice id '{sid}'")
@@ -213,15 +224,19 @@ def validate_spec_with_warnings(spec: Any) -> tuple[list[str], list[str]]:
             if not isinstance(sl_acs, list) or not sl_acs:
                 errors.append(f"{prefix}.ac_ids must be a non-empty list")
             else:
+                seen = set()
                 for ref in sl_acs:
-                    if ref not in ac_ids:
+                    if not isinstance(ref, str) or ref not in ac_ids:
                         errors.append(f"{prefix}.ac_ids references unknown AC '{ref}'")
+                    elif ref in seen:
+                        errors.append(f"{prefix}.ac_ids contains duplicate '{ref}'")
                     else:
+                        seen.add(ref)
                         covered_acs.add(ref)
 
             allowed = sl.get("allowed_paths")
-            if not isinstance(allowed, list) or not allowed or not all(_is_non_empty_str(p) for p in allowed):
-                errors.append(f"{prefix}.allowed_paths must be a non-empty list of paths/prefixes")
+            if not isinstance(allowed, list) or not allowed or not all(is_repo_relative_path(p) for p in allowed):
+                errors.append(f"{prefix}.allowed_paths must list repo-relative files or directory prefixes below the root")
 
             max_lines = sl.get("max_diff_lines", 500)
             if not _is_strict_int(max_lines) or max_lines < 20 or max_lines > 1000:
@@ -359,6 +374,7 @@ def build_initial_state(spec: dict[str, Any], baseline: dict[str, Any]) -> dict[
         "tier": spec["tier"],
         "branch": baseline["branch"],
         "baseline_sha": baseline["baseline_sha"],
+        "approved_spec_sha256": None,
         "current_slice_id": spec["slices"][0]["id"],
         "slices": [
             {
@@ -373,15 +389,39 @@ def build_initial_state(spec: dict[str, Any], baseline: dict[str, Any]) -> dict[
     }
 
 
+def approval_errors(
+    state: Any, spec: dict[str, Any], digest: str, confirmed_digest: str | None
+) -> list[str]:
+    """A slice's progress never implies approval, including in legacy state."""
+    if not isinstance(state, dict) or state.get("slug") != spec["slug"]:
+        return ["state does not match this feature"]
+    if state.get("schema_version") != SCHEMA_VERSION or "current_slice_id" not in state:
+        return ["invalid or unsupported feature state"]
+    slices = state.get("slices")
+    if not isinstance(slices, list) or not all(isinstance(sl, dict) for sl in slices):
+        return ["invalid state slices"]
+    if [sl.get("id") for sl in slices] != [sl["id"] for sl in spec["slices"]]:
+        return ["slice IDs or order changed, reconcile saved progress before approval"]
+    if confirmed_digest is None:
+        if state.get("approved_spec_sha256") != digest:
+            return ["explicit user approval required for this spec revision"]
+    elif confirmed_digest != digest:
+        return ["spec changed since presentation, request fresh user approval"]
+    return []
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Stage 1-3 deterministic spec validator, baseline checker, and pr-context exporter."
     )
     parser.add_argument("--spec", required=True, help="Path to feature spec.json")
     parser.add_argument("--repo", default=".", help="Target repository path (default: .)")
-    parser.add_argument(
-        "--init-state",
-        help="Optional path to write initial state.json after verifying clean git baseline",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--init-state", help="Create a new state.json after verifying the baseline")
+    mode.add_argument("--check-approval", metavar="STATE", help="Require saved approval for the current spec")
+    mode.add_argument(
+        "--record-approval", nargs=2, metavar=("STATE", "SPEC_SHA256"),
+        help="After explicit user confirmation, record the spec_sha256 shown at validation",
     )
     parser.add_argument(
         "--allow-dirty",
@@ -404,15 +444,27 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        spec_bytes = Path(args.spec).read_bytes()
+        spec = json.loads(spec_bytes)
+        digest = hashlib.sha256(spec_bytes).hexdigest()
+        if args.record_approval or args.check_approval:
+            state_path = Path(args.record_approval[0] if args.record_approval else args.check_approval)
+            original = state_path.read_bytes()
+            state = json.loads(original)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"spec_gate error: {exc}", file=sys.stderr)
         return 1
 
     errors, warnings = validate_spec_with_warnings(spec)
     baseline: dict[str, Any] = {}
 
+    if not errors and (args.record_approval or args.check_approval):
+        confirmed_digest = args.record_approval[1] if args.record_approval else None
+        errors.extend(approval_errors(state, spec, digest, confirmed_digest))
+
     if not errors and args.init_state:
+        if Path(args.init_state).exists():
+            errors.append("state already exists, use --check-approval to resume without erasing progress")
         baseline, baseline_errors = check_git_baseline(
             Path(args.repo).resolve(), allow_dirty=args.allow_dirty
         )
@@ -433,12 +485,22 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     state_written: str | None = None
-    if args.init_state:
-        state_path = Path(args.init_state)
-        state_path.parent.mkdir(parents=True, exist_ok=True)
-        state_payload = build_initial_state(spec, baseline)
-        state_path.write_text(json.dumps(state_payload, indent=2) + "\n", encoding="utf-8")
-        state_written = str(state_path)
+    if args.init_state or args.record_approval:
+        try:
+            if args.init_state:
+                state_path = Path(args.init_state)
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                state = build_initial_state(spec, baseline)
+                with state_path.open("x", encoding="utf-8") as stream:
+                    stream.write(json.dumps(state, indent=2) + "\n")
+            else:
+                state["tier"] = spec["tier"]
+                state["approved_spec_sha256"] = digest
+                replace_state(state_path, original, state)
+            state_written = str(state_path)
+        except (OSError, ValueError) as exc:
+            print(f"spec_gate error: {exc}", file=sys.stderr)
+            return 1
 
     pr_context_written: str | None = None
     if args.export_pr_context:
@@ -455,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "schema_version": SCHEMA_VERSION,
         "valid": True,
+        "spec_sha256": digest,
         "slug": spec["slug"],
         "tier": spec["tier"],
         "ac_count": len(spec["acceptance_criteria"]),

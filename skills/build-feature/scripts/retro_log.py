@@ -10,6 +10,7 @@ actionable metrics:
   - First-pass clean slice rate, quarantined citation counts, and promoted guardrails
 
 Usage:
+  python3 retro_log.py --action ingest-workflow --repo . --kind bug --slug checkout-fix
   python3 retro_log.py --action ingest-review --repo . --review review.json --accepted EDGE-01 --dismissed READ-01
   python3 retro_log.py --action ingest-slice --repo . --slice-guard slice-guard.json --verification verification.json
   python3 retro_log.py --action record-guardrail --repo . --slug my-feat --category ignore --target .dev-orchestrator.json --summary "Ignore generated OpenAPI d.ts"
@@ -23,15 +24,18 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, Iterator
 
 SCHEMA_VERSION = "1.0"
-VALID_ACTIONS = ("ingest-review", "ingest-slice", "record-guardrail", "stats")
+VALID_ACTIONS = ("ingest-workflow", "ingest-review", "ingest-slice", "record-guardrail", "stats")
 VALID_CATEGORIES = ("lint", "test", "ignore", "rule", "doc")
 
 
@@ -45,27 +49,43 @@ def _telemetry_path(repo: Path, custom_log: str | None = None) -> Path:
     return repo / ".harness" / "telemetry.jsonl"
 
 
-def _append_event(log_path: Path, event: dict[str, Any]) -> None:
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(event, separators=(",", ":")) + "\n")
-
-
-def _load_events(log_path: Path) -> list[dict[str, Any]]:
-    if not log_path.is_file():
-        return []
-    events: list[dict[str, Any]] = []
-    for raw in log_path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line:
-            continue
+def _read_events(stream: BinaryIO) -> Iterator[dict[str, Any]]:
+    for line in stream:
         try:
             obj = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+        except (UnicodeError, json.JSONDecodeError):
+            continue  # An interrupted append must not hide later records.
         if isinstance(obj, dict):
-            events.append(obj)
-    return events
+            yield obj
+
+
+def _append_events(log_path: Path, events: list[dict[str, Any]]) -> int:
+    """Serialize duplicate checks and appends. Standalone actions still count each run."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a+b") as stream:
+        # The lock is released on close, including if the writer crashes.
+        stream.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_EX)
+
+        if events and "event_id" in events[0]:
+            seen = {ev["event_id"] for ev in _read_events(stream) if isinstance(ev.get("event_id"), str)}
+            events = [ev for ev in events if ev["event_id"] not in seen]
+        if not events:
+            return 0
+
+        # Isolate an incomplete final line before retrying a partially written batch.
+        if stream.seek(0, os.SEEK_END):
+            stream.seek(-1, os.SEEK_END)
+            if stream.read(1) != b"\n":
+                stream.write(b"\n")
+        for event in events:
+            stream.write((json.dumps(event, separators=(",", ":")) + "\n").encode())
+        return len(events)
 
 
 def _parse_id_list(values: list[str]) -> set[str]:
@@ -158,6 +178,130 @@ def ingest_slice(
         "soft_warning_types": soft_types,
         "ac_passed": ac_passed,
         "ac_total": ac_total,
+    }
+
+
+def _workflow_file(folder: Path, filename: str) -> dict[str, Any]:
+    path = folder / filename
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"Expected a regular local workflow file: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a JSON object in {filename}")
+    return data
+
+
+def _count(value: Any) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError("Expected a nonnegative workflow count")
+    return value
+
+
+def _matches(value: Any, pattern: str) -> bool:
+    return isinstance(value, str) and bool(re.fullmatch(pattern, value))
+
+
+def _slice_events(
+    folder: Path, entry: dict[str, Any], accepted: set[str], dismissed: set[str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    sid = entry["id"]
+    guard = _workflow_file(folder, f"slice-guard-{sid}.json")
+    verification = _workflow_file(folder, f"verification-{sid}.json")
+    review = _workflow_file(folder, f"review-{sid}.json")
+
+    # A committed slice's snapshot refers to its pre-commit tree, not today's HEAD.
+    for report in (guard, verification):
+        if report.get("slug") != folder.name or report.get("slice_id") != sid:
+            raise ValueError(f"Mismatched workflow report for {sid}")
+    snapshot = guard.get("snapshot")
+    if not _matches(snapshot, r"[0-9a-f]{64}") or any(
+        report.get("snapshot") != snapshot for report in (verification, review)
+    ):
+        raise ValueError(f"Missing or mismatched report snapshots for {sid}")
+    results = verification.get("results")
+    if (guard.get("passed") is not True or guard.get("hard_violations")
+            or verification.get("all_passed") is not True or not isinstance(results, list)
+            or not results or not all(isinstance(r, dict) and r.get("status") == "PASS" for r in results)):
+        raise ValueError(f"Expected passing guard and verification for {sid}")
+    warnings = guard.get("soft_warnings", [])
+    if not isinstance(warnings, list) or not all(
+        isinstance(w, dict) and _matches(w.get("type"), r"[a-z_]{1,64}") for w in warnings
+    ):
+        raise ValueError(f"Invalid warning types for {sid}")
+    guard["retries"] = _count(entry.get("previous_failures", 0)) + _count(entry.get("retries"))
+    _count(guard.get("total_diff_lines"))
+
+    counts = review.get("counts")
+    if (review.get("complete") is not True or not isinstance(counts, dict)
+            or counts.get("blocking") != 0 or review.get("author_mode") not in ("self", "teammate")):
+        raise ValueError(f"Expected complete review with no blockers for {sid}")
+    # Keep only numeric counters, never arbitrary extra fields from the review.
+    review["counts"] = {
+        key: _count(counts[key]) for key in
+        ("blocking", "suggestion", "nit", "quarantined", "deduplicated", "suppressed") if key in counts
+    }
+    skills, findings = review.get("skills_run"), review.get("findings")
+    if (not isinstance(findings, list) or not isinstance(skills, list)
+            or not all(_matches(skill, r"[a-z0-9-]{1,80}") for skill in skills)):
+        raise ValueError(f"Invalid review metadata for {sid}")
+    ids: set[str] = set()
+    for finding in findings:
+        if (not isinstance(finding, dict) or finding.get("severity") not in ("nit", "suggestion")
+                or not _matches(finding.get("id"), r"[A-Za-z0-9_-]{1,80}")
+                or not isinstance(finding.get("skills"), list)
+                or not all(skill in skills for skill in finding["skills"])):
+            raise ValueError(f"Invalid finding metadata for {sid}")
+        ids.add(finding["id"])
+    if not (accepted | dismissed) <= ids:
+        raise ValueError(f"Unknown finding decision for {sid}")
+    return ingest_slice(guard, verification), ingest_review(
+        review, slug=folder.name, slice_id=sid, accepted_ids=accepted, dismissed_ids=dismissed,
+    )
+
+
+def ingest_workflow(repo: Path, args: argparse.Namespace) -> dict[str, Any]:
+    if not args.kind or not _matches(args.slug, r"[a-z0-9][a-z0-9-]*"):
+        raise ValueError("ingest-workflow requires --kind feature|bug and a valid --slug")
+    folder = repo / ".harness" / f"{args.kind}s" / args.slug
+    log_path = _telemetry_path(repo)
+    if args.log or log_path.resolve() != log_path or (log_path.exists() and (
+        not log_path.is_file() or log_path.stat().st_nlink != 1
+    )):
+        raise ValueError("ingest-workflow requires the local .harness/telemetry.jsonl file")
+    state = _workflow_file(folder, "state.json")
+    slices = state.get("slices")
+    if (state.get("slug") != args.slug or state.get("current_slice_id") is not None
+            or not isinstance(slices, list) or not slices):
+        raise ValueError("Expected completed state for the requested workflow")
+
+    accepted, dismissed = _parse_id_list(args.accepted), _parse_id_list(args.dismissed)
+    if accepted & dismissed:
+        raise ValueError("A finding cannot be both accepted and dismissed")
+    # Validate the entire workflow before writing any events.
+    events: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in slices:
+        sid = entry.get("id") if isinstance(entry, dict) else None
+        if (not _matches(sid, r"SLICE-[0-9]+") or sid in seen or entry.get("status") != "committed"
+                or not _matches(entry.get("commit_sha"), r"[a-fA-F0-9]{7,64}")):
+            raise ValueError("Expected unique committed slices with valid IDs and commit SHAs")
+        seen.add(sid)
+        pair = _slice_events(
+            folder, entry,
+            {s.split(":", 1)[1] for s in accepted if s.startswith(f"{sid}:")},
+            {s.split(":", 1)[1] for s in dismissed if s.startswith(f"{sid}:")},
+        )
+        for event in pair:
+            identity = [args.kind, args.slug, sid, entry["commit_sha"].lower(), event["event_type"]]
+            event["event_id"] = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+            event["workflow_kind"] = args.kind
+            events.append(event)
+    if any(":" not in item or item.partition(":")[0] not in seen for item in accepted | dismissed):
+        raise ValueError("Use SLICE-N:FINDING-ID for each workflow decision")
+    added = _append_events(log_path, events)
+    return {
+        "kind": args.kind, "slug": args.slug, "slices": len(seen),
+        "events_added": added, "events_skipped": len(events) - added,
     }
 
 
@@ -340,8 +484,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--action",
         choices=VALID_ACTIONS,
         required=True,
-        help="Action to run: ingest-review, ingest-slice, record-guardrail, or stats",
+        help="Import outcomes, record a guardrail, or show local statistics",
     )
+    parser.add_argument("--kind", choices=("feature", "bug"), help="Workflow kind for ingest-workflow or stats")
     parser.add_argument("--repo", default=".", help="Target repository path (default: .)")
     parser.add_argument("--log", help="Optional override path for telemetry.jsonl")
     parser.add_argument("--review", help="Path to synthesize.py --format json report (for ingest-review)")
@@ -349,13 +494,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--accepted",
         action="append",
         default=[],
-        help="Accepted finding ID(s), repeatable or comma-separated (for ingest-review)",
+        help="Accepted finding ID(s), repeatable or comma-separated (use SLICE-N:ID for ingest-workflow)",
     )
     parser.add_argument(
         "--dismissed",
         action="append",
         default=[],
-        help="Dismissed finding ID(s), repeatable or comma-separated (for ingest-review)",
+        help="Dismissed finding ID(s), repeatable or comma-separated (use SLICE-N:ID for ingest-workflow)",
     )
     parser.add_argument("--slice-guard", help="Path to slice_guard.py JSON report (for ingest-slice)")
     parser.add_argument("--verification", help="Optional path to verify_gate.py JSON report (for ingest-slice)")
@@ -385,6 +530,12 @@ def main(argv: list[str] | None = None) -> int:
     log_path = _telemetry_path(repo, args.log)
 
     try:
+        if args.action == "ingest-workflow":
+            print(json.dumps(ingest_workflow(repo, args), indent=2))
+            return 0
+        if args.kind and args.action != "stats":
+            raise ValueError("--kind is only for ingest-workflow and stats")
+
         if args.action == "ingest-review":
             if not args.review:
                 raise ValueError("--review is required for --action ingest-review")
@@ -396,7 +547,7 @@ def main(argv: list[str] | None = None) -> int:
                 slug=args.slug,
                 slice_id=args.slice,
             )
-            _append_event(log_path, event)
+            _append_events(log_path, [event])
             sys.stdout.write(json.dumps(event, indent=2) + "\n")
             return 0
 
@@ -410,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
                 else None
             )
             event = ingest_slice(sg_data, ver_data)
-            _append_event(log_path, event)
+            _append_events(log_path, [event])
             sys.stdout.write(json.dumps(event, indent=2) + "\n")
             return 0
 
@@ -425,19 +576,22 @@ def main(argv: list[str] | None = None) -> int:
                 target=args.target,
                 summary=args.summary,
             )
-            _append_event(log_path, event)
+            _append_events(log_path, [event])
             sys.stdout.write(json.dumps(event, indent=2) + "\n")
             return 0
 
         # stats
-        events = _load_events(log_path)
+        events = []
+        if log_path.is_file():
+            with log_path.open("rb") as stream:
+                events = [ev for ev in _read_events(stream) if not args.kind or ev.get("workflow_kind") == args.kind]
         stats = compute_stats(events, min_recurrence=args.min_recurrence)
         if args.format == "markdown":
             sys.stdout.write(render_stats_markdown(stats))
         else:
             sys.stdout.write(json.dumps(stats, indent=2) + "\n")
         return 0
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         print(f"retro_log error: {exc}", file=sys.stderr)
         return 1
 

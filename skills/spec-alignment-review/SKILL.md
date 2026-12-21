@@ -1,6 +1,6 @@
 ---
 name: spec-alignment-review
-description: Verify that a code diff fulfills stated PR goals and acceptance criteria without unrequested scope creep or silent behavioral drift. Use as an atomic pass inside pr-review.
+description: Verify that a code diff fulfills stated PR goals and acceptance criteria without unrequested scope creep or silent behavioral drift. Use as an atomic pass inside review-changes.
 ---
 
 # Spec Alignment Review
@@ -16,7 +16,7 @@ Check intent and scope fidelity: does the diff actually implement every stated r
 Reads a `ReviewInput` JSON payload matching `contracts/review-input.schema.json`, specifically comparing `pr_context` (`title`, `description`, `acceptance_criteria`) against `diff_scope.unified_diff`.
 
 ## Evaluation Rules
-1. **No context → `not_applicable`:** If `pr_context.title`, `description`, and `acceptance_criteria` are all empty, return `"status": "not_applicable"` with empty `findings`.
+1. **No context → `not_applicable`:** If `pr_context.title`, `description`, and `acceptance_criteria` are all empty, return `"status": "not_applicable"` with empty `findings` and a `summary` explaining the missing context.
 2. **Checklist pass:** Map every item in `acceptance_criteria` to concrete lines in the diff. Flag any criterion that is unimplemented, inverted, or only wired halfway.
 3. **Distinguish intent from omission:** When reviewing a teammate's PR, frame ambiguous scope differences as clarifying questions rather than accusations.
 4. **Severity calibration:**

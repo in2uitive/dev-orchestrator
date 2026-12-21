@@ -1,0 +1,20 @@
+class CheckoutLedger:
+    """Record charges for one in-memory checkout session."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._seen = set()
+        self._charges = []
+
+    def checkout(self, key: str) -> int:
+        """Acknowledge retries without recording additional charges."""
+        with self._lock:
+            if key not in self._seen:
+                self._charges.append(key)
+                self._seen.add(key)
+        return HTTPStatus.OK
+
+    @property
+    def charges(self) -> tuple:
+        with self._lock:
+            return tuple(self._charges)

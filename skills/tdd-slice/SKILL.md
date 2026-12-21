@@ -1,6 +1,6 @@
 ---
 name: tdd-slice
-description: Implement a single bounded vertical slice from spec.json test-first (Red -> Green -> Refactor -> De-Slop) while enforcing deterministic file-boundary, diff-size, test anti-gaming, and complexity guardrails via slice_guard.py with a strict 3-retry escalation cap.
+description: Implement a single bounded vertical slice from spec.json test-first (Red -> Green -> Refactor -> De-Slop) while enforcing deterministic file-boundary, diff-size, test anti-gaming, and complexity guardrails via slice_guard.py with a shared limit of three failures per slice.
 ---
 
 # TDD Slice Builder (Build + Deterministic Guardrails)
@@ -8,8 +8,10 @@ description: Implement a single bounded vertical slice from spec.json test-first
 ## Purpose
 Build **one** atomic vertical slice (`SLICE-N`) with minimal complexity, zero drive-by refactors, and genuine test-first verification—never spiraling into an unbounded retry loop.
 
+Before editing a feature, require a successful `spec_gate.py --spec <feature-dir>/spec.json --check-approval <feature-dir>/state.json` for the current revision. If approval is missing or stale, return to `spec-to-ac` steps 4–5 without reinitializing state.
+
 ## Hard Rules (Non-Negotiable)
-1. **Stay strictly inside `slice.allowed_paths`:** Never touch unrelated files for "while I'm here" refactors. If a needed file was missed in the spec, stop and ask the user to update `spec.json`.
+1. **Stay strictly inside `slice.allowed_paths`:** All edits, including tests, must match an approved file or directory prefix. If a needed path is missing, revise the spec and repeat `spec-to-ac` steps 4–5 before editing.
 2. **Vertical Test-First Discipline (No Horizontal TDD):**
    - Start at the declared `scope.seams`.
    - **Strict 1-test-at-a-time loop:** Write **one** failing test for a single narrow behavior (verify it fails for the right reason) → write the **simplest, most direct production code** to make *that one test* pass → refactor → only then write the next test.
@@ -17,7 +19,7 @@ Build **one** atomic vertical slice (`SLICE-N`) with minimal complexity, zero dr
 3. **Mandatory De-Slop / Deletion Pass (Green → Minimal):**
    - Once tests are green, make one explicit simplification pass: inline single-use wrappers, delete dead helpers/branches, flatten unnecessary nesting, and verify tests stay green.
 4. **Never game tests:** Never add `.skip` / `xfail` or weaken pre-existing assertions to force a green build.
-5. **Bounded Retries (Max 3 Attempts):**
+5. **Shared failure limit:** Each failed guard or verification counts once toward three failures per slice. A passing guard preserves the count.
    - Run the repo's fast checks (linters/types/tests) and `slice_guard.py`:
      ```bash
      PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
@@ -29,7 +31,7 @@ Build **one** atomic vertical slice (`SLICE-N`) with minimal complexity, zero dr
        --max-retries 3 \
        --out .harness/features/<slug>/slice-guard-<SLICE-N>.json
      ```
-   - **Exit `0`:** Proceed to Stage 5a (`verify-ac`). Note any `soft_warnings` (function length / nesting) to simplify if trivial or hand off to `pr-review`.
+   - **Exit `0`:** Proceed to Stage 5a (`verify-ac`). Note any `soft_warnings` (function length / nesting) to simplify if trivial or hand off to `review-changes`. After edits, rerun the guard before verification.
    - **Exit `2`:** Fix the cited hard violations (`file_boundary_leak`, `diff_size_cap`, `test_anti_gaming`) and re-run.
    - **Exit `4` (`RETRY_EXHAUSTED`):** **HARD STOP IMMEDIATELY.** Leave the working tree intact (do not revert automatically), show the exact failure snapshot from `slice_guard.py`, and ask the user to choose:
      1. Narrow or split the slice,

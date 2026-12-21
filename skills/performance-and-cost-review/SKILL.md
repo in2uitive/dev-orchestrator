@@ -1,6 +1,6 @@
 ---
 name: performance-and-cost-review
-description: Flag concrete runtime performance bottlenecks and API/DB/LLM cost hazards in hot paths, such as N+1 queries, unbounded loops or payloads, redundant network/LLM calls, and avoidable re-render loops. Use as an atomic pass inside pr-review.
+description: Flag concrete runtime performance bottlenecks and API/DB/LLM cost hazards in hot paths, such as N+1 queries, unbounded loops or payloads, redundant network/LLM calls, and avoidable re-render loops. Use as an atomic pass inside review-changes.
 ---
 
 # Performance & Cost Review

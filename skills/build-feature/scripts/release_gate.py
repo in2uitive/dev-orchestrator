@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -32,37 +32,35 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 from shared.git_diff import parse_unified_diff  # noqa: E402
-from shared.risk import RISK_RULES, detect_risk_surfaces  # noqa: E402
+from shared.progress import ProgressError, check_history, replace_state, validate_managed_state  # noqa: E402
+from shared.risk import detect_risk_surfaces  # noqa: E402
 
 SCHEMA_VERSION = "1.0"
 
 
-def mark_slice_committed(state_path: Path, slice_id: str, commit_sha: str) -> dict[str, Any]:
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    found = False
-    next_slice_id: str | None = None
+def mark_slice_committed(
+    repo: Path, state_path: Path, original: bytes, state: dict[str, Any], slice_id: str, commit_sha: str
+) -> dict[str, Any]:
+    entries = state["slices"]
+    entry = next((s for s in entries if s["id"] == slice_id), None)
+    if entry is None:
+        raise ProgressError(f"Unknown slice {slice_id}")
+    # Repeating a successful handoff is safe. Never rewrite a recorded SHA.
+    repeated = entry["status"] == "committed" and entry["commit_sha"] == commit_sha
+    if not repeated and (slice_id != state["current_slice_id"] or entry["status"] == "blocked"):
+        raise ProgressError("Only the current, unblocked slice can be marked committed")
+    if check_history(repo, state, advancing=not repeated) != commit_sha:
+        raise ProgressError("--commit-sha must be the full current HEAD commit ID")
 
-    for entry in state.get("slices", []):
-        if entry["id"] == slice_id:
-            entry["status"] = "committed"
-            entry["commit_sha"] = commit_sha
-            entry["last_failure"] = None
-            found = True
-        elif next_slice_id is None and entry["status"] != "committed":
-            next_slice_id = entry["id"]
+    if not repeated:
+        entry.update(status="committed", commit_sha=commit_sha, last_failure=None)
+        following = next((s for s in entries if s["status"] == "pending"), None)
+        if following:
+            following["status"] = "in_progress"
+        state["current_slice_id"] = following["id"] if following else None
+        replace_state(state_path, original, state)
 
-    if not found:
-        raise ValueError(f"Unknown slice id '{slice_id}' in {state_path}")
-
-    if next_slice_id is not None:
-        for entry in state["slices"]:
-            if entry["id"] == next_slice_id and entry["status"] == "pending":
-                entry["status"] = "in_progress"
-                break
-
-    state["current_slice_id"] = next_slice_id
-    state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-
+    next_slice_id = state["current_slice_id"]
     return {
         "schema_version": SCHEMA_VERSION,
         "slug": state["slug"],
@@ -80,15 +78,14 @@ def mark_slice_committed(state_path: Path, slice_id: str, commit_sha: str) -> di
 
 def _git_changed_files(repo: Path, baseline_sha: str, head_ref: str = "HEAD") -> list[str]:
     proc = subprocess.run(
-        ["git", "diff", "--name-only", f"{baseline_sha}..{head_ref}"],
+        ["git", "diff", "--name-only", "-z", "--no-renames", f"{baseline_sha}..{head_ref}", "--"],
         cwd=repo,
         capture_output=True,
-        text=True,
         check=False,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"git diff --name-only failed: {proc.stderr.strip()}")
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    return [os.fsdecode(name) for name in proc.stdout.split(b"\0") if name]
 
 
 def evaluate_release(
@@ -106,11 +103,11 @@ def evaluate_release(
     if unfinished:
         errors.append(f"Unfinished slices remaining: {', '.join(unfinished)}")
 
+    head = check_history(repo, state)
+    changed_files = _git_changed_files(repo, state["baseline_sha"], head)
     if diff_file is not None:
-        raw_diff = diff_file.read_text(encoding="utf-8")
-        changed_files, _ = parse_unified_diff(raw_diff)
-    else:
-        changed_files = _git_changed_files(repo, state["baseline_sha"])
+        extra, _ = parse_unified_diff(diff_file.read_text(encoding="utf-8"))
+        changed_files = sorted(set(changed_files).union(extra))
 
     risk_surfaces = detect_risk_surfaces(changed_files)
     rollback_required = bool(risk_surfaces)
@@ -154,12 +151,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Stage 6 risk-triggered release gate and slice progression tracker."
     )
     parser.add_argument("--state", required=True, help="Path to feature state.json")
-    parser.add_argument("--spec", help="Path to feature spec.json (required for release check)")
-    parser.add_argument("--repo", default=".", help="Target repository path (default: .)")
+    parser.add_argument("--spec", help="Path to spec.json (default: beside state.json)")
+    parser.add_argument("--repo", help="Target repository (default: Git checkout containing state, else cwd)")
     parser.add_argument("--mark-committed", help="Slice ID to mark as committed (e.g. SLICE-1)")
     parser.add_argument("--commit-sha", help="Git commit SHA when using --mark-committed")
     parser.add_argument("--rollback-plan", help="Path to rollback plan Markdown/text file")
-    parser.add_argument("--diff-file", help="Optional patch file for testing instead of git diff")
+    parser.add_argument("--diff-file", help="Optional extra patch to include in the release risk scan")
     return parser
 
 
@@ -169,28 +166,33 @@ def main(argv: list[str] | None = None) -> int:
     state_path = Path(args.state)
 
     try:
+        spec_path = Path(args.spec) if args.spec else state_path.with_name("spec.json")
+        spec_bytes = spec_path.read_bytes()
+        spec = json.loads(spec_bytes)
+        original = state_path.read_bytes()
+        state = json.loads(original)
+        validate_managed_state(state_path, state, spec, spec_bytes)
+        repo = Path(args.repo).resolve() if args.repo else next(
+            (p for p in state_path.resolve().parents if (p / ".git").exists()), Path.cwd()
+        )
         if args.mark_committed:
             if not args.commit_sha:
-                print("release_gate error: --commit-sha is required with --mark-committed", file=sys.stderr)
-                return 1
-            result = mark_slice_committed(state_path, args.mark_committed, args.commit_sha)
+                raise ValueError("--commit-sha is required with --mark-committed")
+            result = mark_slice_committed(repo, state_path, original, state, args.mark_committed, args.commit_sha)
             sys.stdout.write(json.dumps(result, indent=2) + "\n")
             return 0
 
-        if not args.spec:
-            print("release_gate error: --spec is required for release readiness check", file=sys.stderr)
-            return 1
-
-        spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-        state = json.loads(state_path.read_text(encoding="utf-8"))
         report = evaluate_release(
-            Path(args.repo).resolve(),
+            repo,
             spec,
             state,
             rollback_plan_path=Path(args.rollback_plan) if args.rollback_plan else None,
             diff_file=Path(args.diff_file) if args.diff_file else None,
         )
-    except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
+    except ProgressError as exc:
+        print(json.dumps({"schema_version": SCHEMA_VERSION, "ready": False, "errors": [str(exc)]}))
+        return 2
+    except (OSError, ValueError, RuntimeError) as exc:
         print(f"release_gate error: {exc}", file=sys.stderr)
         return 1
 

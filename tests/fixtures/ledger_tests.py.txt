@@ -1,0 +1,27 @@
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from src.app import CheckoutLedger
+
+
+class TestCheckout(unittest.TestCase):
+    def test_repeated_and_distinct_keys(self):
+        ledger = CheckoutLedger()
+        self.assertEqual(ledger.checkout("a"), 200)
+        self.assertEqual(ledger.checkout("b"), 200)
+        self.assertEqual(ledger.checkout("a"), 200)
+        self.assertEqual(ledger.charges, ("a", "b"))
+
+    def test_concurrent_retries(self):
+        ledger = CheckoutLedger()
+        start = Barrier(4, timeout=5)
+
+        def retry():
+            start.wait()
+            return ledger.checkout("event")
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            calls = [pool.submit(retry) for _ in range(4)]
+            self.assertEqual([call.result() for call in calls], [200] * 4)
+        self.assertEqual(ledger.charges, ("event",))

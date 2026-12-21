@@ -1,7 +1,7 @@
 {
   "name": "dev-orchestrator",
   "version": "0.3.0",
-  "description": "Deterministic, composable engineering harness for coding agents — featuring build-feature (spec -> atomic TDD slices -> default-FAIL AC verification -> release gate), fix-bug (failing repro lock -> tight blast-radius fix), and pr-review (multi-lens grounded code review).",
+  "description": "Deterministic, composable engineering harness for coding agents — featuring build-feature (spec -> atomic TDD slices -> default-FAIL AC verification -> release gate), fix-bug (failing repro lock -> tight blast-radius fix), and review-changes (working tree, staged changes, branches, and GitHub pull requests).",
   "author": {
     "name": "in2uitive"
   },

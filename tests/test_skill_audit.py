@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "skills"
 
 SCRIPT_PATHS = {
-    "preflight.py": SKILLS_DIR / "pr-review" / "scripts" / "preflight.py",
-    "synthesize.py": SKILLS_DIR / "pr-review" / "scripts" / "synthesize.py",
+    "workflow.py": ROOT / "scripts" / "workflow.py",
+    "preflight.py": SKILLS_DIR / "review-changes" / "scripts" / "preflight.py",
+    "synthesize.py": SKILLS_DIR / "review-changes" / "scripts" / "synthesize.py",
     "spec_gate.py": SKILLS_DIR / "build-feature" / "scripts" / "spec_gate.py",
     "slice_guard.py": SKILLS_DIR / "build-feature" / "scripts" / "slice_guard.py",
     "verify_gate.py": SKILLS_DIR / "build-feature" / "scripts" / "verify_gate.py",

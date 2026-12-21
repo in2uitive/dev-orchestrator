@@ -12,6 +12,12 @@
       "type": "string",
       "enum": ["review_run", "slice_run", "guardrail_promoted"]
     },
+    "workflow_kind": { "type": "string", "enum": ["feature", "bug"] },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Stable key for a workflow kind, slug, slice, commit and event type."
+    },
     "recorded_at": { "type": "string" },
     "slug": { "type": ["string", "null"] },
     "slice_id": { "type": ["string", "null"] },

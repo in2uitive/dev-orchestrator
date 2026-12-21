@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = ROOT / "skills" / "pr-review" / "scripts"
+SCRIPTS_DIR = ROOT / "skills" / "review-changes" / "scripts"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -180,23 +180,32 @@ class TestSynthesize(unittest.TestCase):
             },
         }
 
-    def test_self_mode_deduplicates_and_keeps_nits(self) -> None:
+    def test_self_mode_keeps_distinct_webhook_issues_and_nits(self) -> None:
         review_input = self._build_review_input("self")
+        review_input["deterministic_checks"]["checks"] = [{"name": "unit-tests", "passed": True}]
         skill_outputs = json.loads(
             (FIXTURES_DIR / "findings_sample_python.json").read_text(encoding="utf-8")
         )
         report = synthesize.synthesize(review_input, skill_outputs)
 
-        # EDGE-01 (22-26), EDGE-02 (25-26), and SPEC-01 (23-27) overlap on webhook.py
-        # and merge into EDGE-01; READ-01 (18-20) stays a distinct nit; TEST-01 stays a suggestion.
+        # A race, missing retry signal and missing TTL each need a separate fix.
         self.assertEqual(report["counts"]["blocking"], 1)
-        self.assertEqual(report["counts"]["suggestion"], 1)
+        self.assertEqual(report["counts"]["suggestion"], 3)
         self.assertEqual(report["counts"]["nit"], 1)
         self.assertEqual(report["counts"]["quarantined"], 0)
         self.assertEqual(report["counts"]["suppressed"], 0)
-        self.assertEqual(report["counts"]["deduplicated"], 2)
+        self.assertEqual(report["counts"]["deduplicated"], 0)
 
         markdown = synthesize.render_markdown(report)
+        self.assertIn("Passed (1 check)", markdown)
+        self.assertIn("1 blocking, 3 suggestions, 1 nit\n", markdown)
+        self.assertIn("1 blocking, 1 suggestion, 0 nits\n", synthesize.render_markdown(
+            synthesize.synthesize(review_input, skill_outputs[:1])
+        ))
+        for output in skill_outputs:
+            for finding in output["findings"]:
+                self.assertIn(f"[{finding['id']}]", markdown)
+                self.assertIn(finding["recommended_action"], markdown)
         self.assertIn("**Action:**", markdown)
         self.assertNotIn("**Suggested Comment:**", markdown)
 
@@ -312,8 +321,8 @@ class TestSynthesize(unittest.TestCase):
             self.assertEqual(proc_block.returncode, 2)
             self.assertIn("EDGE-01", proc_block.stdout)
 
-            # All bad/ungrounded quarantined -> 0 blocking -> exit code 0
-            proc_clean = subprocess.run(
+            # Quarantined findings leave the review incomplete despite zero surfaced blockers.
+            proc_incomplete = subprocess.run(
                 [
                     sys.executable,
                     str(SCRIPTS_DIR / "synthesize.py"),
@@ -326,8 +335,10 @@ class TestSynthesize(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            self.assertEqual(proc_clean.returncode, 0)
-            self.assertIn("3 quarantined", proc_clean.stdout)
+            self.assertEqual(proc_incomplete.returncode, 4)
+            self.assertIn("3 quarantined", proc_incomplete.stdout)
+            self.assertIn("INCOMPLETE", proc_incomplete.stdout)
+            self.assertNotIn("No grounded findings above threshold", proc_incomplete.stdout)
 
 
 class TestGitScopesAndPluginLayout(unittest.TestCase):
@@ -404,8 +415,9 @@ class TestGitScopesAndPluginLayout(unittest.TestCase):
         self.assertEqual(manifest["name"], "dev-orchestrator")
 
         expected_skills = [
-            "pr-review",
+            "review-changes",
             "build-feature",
+            "fix-bug",
             "spec-to-ac",
             "tdd-slice",
             "verify-ac",
@@ -457,6 +469,14 @@ class TestGitScopesAndPluginLayout(unittest.TestCase):
             self.assertNotIn("docs/webhooks.md", edge_slice["diff_scope"]["unified_diff"])
 
             # synthesize.py must work directly with manifest.json (no full diff needed)
+            # Preflight also routes this webhook patch to the security reviewer.
+            security = out_dir / "security.json"
+            security.write_text(json.dumps({
+                "schema_version": "1.0",
+                "skill_name": "security-and-hygiene-review",
+                "status": "pass",
+                "findings": [],
+            }), encoding="utf-8")
             proc_syn = subprocess.run(
                 [
                     sys.executable,
@@ -465,6 +485,7 @@ class TestGitScopesAndPluginLayout(unittest.TestCase):
                     str(manifest_path),
                     "--findings",
                     str(FIXTURES_DIR / "findings_sample_python.json"),
+                    str(security),
                 ],
                 capture_output=True,
                 text=True,
@@ -750,25 +771,19 @@ class TestGitScopesAndPluginLayout(unittest.TestCase):
             env = dict(os.environ)
             env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
 
-            out_dir = base / "pr_run"
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(SCRIPTS_DIR / "preflight.py"),
-                    "--repo",
-                    str(repo),
-                    "--pr",
-                    "42",
-                    "--out-dir",
-                    str(out_dir),
-                ],
-                capture_output=True,
-                text=True,
-                env=env,
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            manifest = json.loads(proc.stdout)
+            def run_review(scripts):
+                proc = subprocess.run(
+                    [sys.executable, scripts / "preflight.py", "--repo", repo, "--pr", "42",
+                     "--out-dir", base / scripts.parent.name],
+                    capture_output=True, text=True, env=env, check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                return json.loads(proc.stdout)
+
+            manifest = run_review(SCRIPTS_DIR)
+            legacy = run_review(ROOT / "skills/pr-review/scripts")
+            for key in ("author_mode", "diff_scope", "pr_context", "deterministic_checks"):
+                self.assertEqual(legacy[key], manifest[key])
             self.assertEqual(manifest["author_mode"], "teammate")
             self.assertEqual(manifest["diff_scope"]["scope"], "pr")
             self.assertTrue(manifest["deterministic_checks"]["skipped"])
@@ -778,11 +793,12 @@ class TestGitScopesAndPluginLayout(unittest.TestCase):
                 manifest["pr_context"]["acceptance_criteria"],
                 ["Duplicate webhooks return 200", "Missing key returns 400"],
             )
-            self.assertEqual(manifest["diff_scope"]["standards_files"], ["AGENTS.md"])
-            # Webhook path + await + AGENTS.md should route all 3 new skills too!
+            self.assertEqual(manifest["diff_scope"]["standards_files"], [])
+            self.assertNotIn("# Standards", Path(manifest["full_input_path"]).read_text())
+            # A single remote source file cannot inherit the local checkout's AGENTS.md.
             self.assertIn("security-and-hygiene-review", manifest["diff_scope"]["recommended_skills"])
             self.assertIn("performance-and-cost-review", manifest["diff_scope"]["recommended_skills"])
-            self.assertIn("repo-conventions-review", manifest["diff_scope"]["recommended_skills"])
+            self.assertNotIn("repo-conventions-review", manifest["diff_scope"]["recommended_skills"])
 
 
 if __name__ == "__main__":

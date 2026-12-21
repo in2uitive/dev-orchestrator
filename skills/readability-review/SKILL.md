@@ -1,6 +1,6 @@
 ---
 name: readability-review
-description: Evaluate code complexity, cognitive load, and clarity for engineers reading the diff with low prior context. Use as an atomic pass inside pr-review or standalone on a ReviewInput JSON payload.
+description: Evaluate code complexity, cognitive load, and clarity for engineers reading the diff with low prior context. Use as an atomic pass inside review-changes or standalone on a ReviewInput JSON payload.
 ---
 
 # Readability Review

@@ -1,1 +1,1 @@
-"""Shared deterministic primitives used by both pr-review and build-feature."""
+"""Shared deterministic primitives used by both review-changes and build-feature."""
