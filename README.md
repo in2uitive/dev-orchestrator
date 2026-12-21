@@ -12,12 +12,9 @@ Houses **three composable meta-systems** built from reusable atomic skills:
 
 ## How It Works
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="./assets/dev-orchestrator-flow.svg">
-  <img src="./assets/dev-orchestrator-flow.gif" alt="build-feature and fix-bug share review-changes. A complete review with no blockers leads to commit approval, a staged check, and release readiness.">
-</picture>
+![dev-orchestrator animated workflow for build-feature, review-changes, and fix-bug](./assets/dev-orchestrator-flow.svg)
 
-[Open the scalable workflow diagram](./assets/dev-orchestrator-flow.svg)
+[View the GIF](./assets/dev-orchestrator-flow.gif)
 
 ## Architecture
 
