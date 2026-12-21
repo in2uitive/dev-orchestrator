@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 688" width="960" height="688" role="img" aria-labelledby="title desc">
   <title id="title">dev-orchestrator — Animated Skill &amp; Gate Workflow</title>
-  <desc id="desc">Gate #1 requires user approval of the feature’s acceptance criteria and slices before coding. The build-feature and fix-bug workflows use review-changes for self-review. The temporary alias is pr-review. Preflight chooses among readability-review, spec-alignment-review, edge-case-and-invariant-review, test-integrity-review, security-and-hygiene-review, repo-conventions-review and performance-and-cost-review. Gate #2 requires a complete review without blockers and up-to-date checks before commit approval. After approval, the staged changes must match the reviewed files. Record each commit and run compound-learning after the release gate passes.</desc>
+  <desc id="desc">Gate #1 is for spec approval. Before coding, the user approves the acceptance criteria and slices for the current spec revision. The build-feature and fix-bug workflows use review-changes for self-review. The temporary alias is pr-review. Preflight chooses among readability-review, spec-alignment-review, edge-case-and-invariant-review, test-integrity-review, security-and-hygiene-review, repo-conventions-review and performance-and-cost-review. Gate #2 is for commit approval. Once checks are current and the review is complete with no blockers, the user approves the proposed commit. The staged changes must match the reviewed files. Record each commit and run compound-learning after the release gate passes.</desc>
 
   <defs>
     <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
@@ -228,11 +228,11 @@
 
   <!-- Stages 1–3 / Human Gate #1 Card -->
   <rect x="38" y="124" width="200" height="122" class="card p1"/>
-  <rect x="50" y="134" width="132" height="18" rx="4" fill="#0c2d48"/>
-  <text x="58" y="146.5" class="pill-text mono" fill="#38bdf8">GATE #1 &amp; STAGES 1–3</text>
+  <rect x="50" y="134" width="164" height="18" rx="4" fill="#0c2d48"/>
+  <text x="58" y="146.5" class="pill-text mono" fill="#38bdf8">GATE #1 · SPEC APPROVAL</text>
   <text x="50" y="170" class="card-title">spec-to-ac</text>
   <text x="128" y="170" class="card-script mono" fill="#38bdf8">spec_gate.py</text>
-  <text x="50" y="190" class="bullet">• Auto-select small or standard</text>
+  <text x="50" y="190" class="bullet">• Stages 1–3 · Auto-select tier</text>
   <text x="50" y="208" class="bullet">• Plan end-to-end vertical slices</text>
   <text x="50" y="226" class="bullet">• User approves ACs and slices</text>
 
@@ -264,12 +264,12 @@
 
   <!-- Stage 6 / Human Gate #2 Card -->
   <rect x="722" y="124" width="200" height="122" class="card p6"/>
-  <rect x="734" y="134" width="132" height="18" rx="4" fill="#2a1d4a"/>
-  <text x="742" y="146.5" class="pill-text mono" fill="#a78bfa">GATE #2 &amp; STAGE 6</text>
+  <rect x="734" y="134" width="164" height="18" rx="4" fill="#2a1d4a"/>
+  <text x="742" y="146.5" class="pill-text mono" fill="#a78bfa">GATE #2 · COMMIT APPROVAL</text>
   <text x="734" y="170" class="mono" font-size="9.5" font-weight="600" fill="#a78bfa">audit_brief → release_gate</text>
   <text x="734" y="190" class="bullet">• Reject stale reports</text>
   <text x="734" y="208" class="bullet">• Approve → stage → --check-index</text>
-  <text x="734" y="226" class="bullet">• High risk requires a rollback plan</text>
+  <text x="734" y="226" class="bullet">• Stage 6 · Plan rollback if high risk</text>
 
   <!-- ===================================================================== -->
   <!-- META-SYSTEM #2 CONTAINER: /review-changes                             -->
@@ -378,12 +378,12 @@
   <text x="42" y="610" class="sec-label" fill="#94a3b8">LIVE WALKTHROUGH (15s LOOP)</text>
 
   <!-- Rotating Walkthrough Explanations -->
-  <text x="42" y="631" class="mono step-1" font-size="11" fill="#e2e8f0">1/6  Approve the acceptance criteria (ACs) and slices for this spec revision. Recheck approval on resume.</text>
+  <text x="42" y="631" class="mono step-1" font-size="11" fill="#e2e8f0">1/6  For small and standard features, approve the spec’s acceptance criteria (ACs) and slices. Recheck approval on resume.</text>
   <text x="42" y="631" class="mono step-2" font-size="11" fill="#e2e8f0">2/6  One failing test at a time. Reproduce bugs first. Guard and verification share a three-failure limit per slice (exit 4).</text>
   <text x="42" y="631" class="mono step-3" font-size="11" fill="#e2e8f0">3/6  Verify every AC. Runtime evidence must match this run. Manual checks and narrative evidence need user confirmation.</text>
   <text x="42" y="631" class="mono step-4" font-size="11" fill="#e2e8f0">4/6  Preflight limits the diff to 1,200 lines by default. Tokens are estimates. On exit 3, stop and suggest --paths.</text>
   <text x="42" y="631" class="mono step-5" font-size="11" fill="#e2e8f0">5/6  Each selected lens must return one valid result. Merge same-file overlaps only when titles and actions match.</text>
-  <text x="42" y="631" class="mono step-6" font-size="11" fill="#e2e8f0">6/6  Approve → stage → --check-index → commit → record SHA. After all slices, run release_gate then compound-learning.</text>
+  <text x="42" y="631" class="mono step-6" font-size="11" fill="#e2e8f0">6/6  Approve the commit → stage → --check-index → commit → record SHA. After all slices, run release_gate then compound-learning.</text>
 
   <!-- Progress Track + Animated Bar -->
   <line x1="42" y1="647" x2="918" y2="647" stroke="#263042" stroke-width="4" stroke-linecap="round"/>
