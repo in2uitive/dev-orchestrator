@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 688" width="960" height="688" role="img" aria-labelledby="title desc">
   <title id="title">dev-orchestrator — Animated Skill &amp; Gate Workflow</title>
-  <desc id="desc">The build-feature and fix-bug workflows use review-changes for self-review. The temporary alias is pr-review. Preflight chooses among readability-review, spec-alignment-review, edge-case-and-invariant-review, test-integrity-review, security-and-hygiene-review, repo-conventions-review and performance-and-cost-review. A complete review without blockers and up-to-date checks are required for commit approval. After approval, the staged changes must match the reviewed files. Record each commit and run compound-learning after the release gate passes.</desc>
+  <desc id="desc">Gate #1 requires user approval of the feature’s acceptance criteria and slices before coding. The build-feature and fix-bug workflows use review-changes for self-review. The temporary alias is pr-review. Preflight chooses among readability-review, spec-alignment-review, edge-case-and-invariant-review, test-integrity-review, security-and-hygiene-review, repo-conventions-review and performance-and-cost-review. Gate #2 requires a complete review without blockers and up-to-date checks before commit approval. After approval, the staged changes must match the reviewed files. Record each commit and run compound-learning after the release gate passes.</desc>
 
   <defs>
     <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
@@ -189,7 +189,7 @@
   <rect x="748" y="18" width="188" height="32" rx="8" fill="#161b22" stroke="#334155"/>
   <g class="step-1">
     <circle cx="764" cy="34" r="4.5" fill="#38bdf8"/>
-    <text x="776" y="37.5" class="pill-text mono" fill="#38bdf8">ACTIVE: 1/6 SPEC GATE</text>
+    <text x="776" y="37.5" class="pill-text mono" fill="#38bdf8">ACTIVE: 1/6 GATE #1</text>
   </g>
   <g class="step-2">
     <circle cx="764" cy="34" r="4.5" fill="#f59e0b"/>
@@ -226,15 +226,15 @@
   <rect x="496" y="102" width="188" height="17" rx="4" fill="#101826"/>
   <text x="504" y="114" class="mono" font-size="9.5" fill="#94a3b8">Next slice → --resume &lt;slug&gt;</text>
 
-  <!-- Stage 1-3 Card -->
+  <!-- Stages 1–3 / Human Gate #1 Card -->
   <rect x="38" y="124" width="200" height="122" class="card p1"/>
-  <rect x="50" y="134" width="120" height="18" rx="4" fill="#0c2d48"/>
-  <text x="58" y="146.5" class="pill-text mono" fill="#38bdf8">STAGES 1–3 · SPEC</text>
+  <rect x="50" y="134" width="132" height="18" rx="4" fill="#0c2d48"/>
+  <text x="58" y="146.5" class="pill-text mono" fill="#38bdf8">GATE #1 &amp; STAGES 1–3</text>
   <text x="50" y="170" class="card-title">spec-to-ac</text>
   <text x="128" y="170" class="card-script mono" fill="#38bdf8">spec_gate.py</text>
   <text x="50" y="190" class="bullet">• Auto-select small or standard</text>
   <text x="50" y="208" class="bullet">• Plan end-to-end vertical slices</text>
-  <text x="50" y="226" class="bullet">• Human Gate #1 · ACs and slices</text>
+  <text x="50" y="226" class="bullet">• User approves ACs and slices</text>
 
   <!-- Arrow 1 -> 2 -->
   <line x1="238" y1="185" x2="264" y2="185" class="flow-line" stroke="#38bdf8" marker-end="url(#arr-cyan)"/>
@@ -390,7 +390,7 @@
   <line x1="42" y1="647" x2="918" y2="647" stroke="url(#prog-grad)" stroke-width="4" stroke-linecap="round" class="prog-bar"/>
 
   <!-- Color Legend -->
-  <circle cx="48" cy="663" r="3.5" fill="#38bdf8"/><text x="58" y="666.5" class="lens-sub">Spec</text>
+  <circle cx="48" cy="663" r="3.5" fill="#38bdf8"/><text x="58" y="666.5" class="lens-sub">Gate #1</text>
   <circle cx="104" cy="663" r="3.5" fill="#fb7185"/><text x="114" y="666.5" class="lens-sub">Repro Lock ($fix-bug)</text>
   <circle cx="238" cy="663" r="3.5" fill="#f59e0b"/><text x="248" y="666.5" class="lens-sub">TDD &amp; Guardrails</text>
   <circle cx="358" cy="663" r="3.5" fill="#34d399"/><text x="368" y="666.5" class="lens-sub">Verify AC</text>
