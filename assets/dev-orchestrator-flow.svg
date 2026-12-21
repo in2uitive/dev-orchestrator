@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 688" width="960" height="688" role="img" aria-labelledby="title desc">
   <title id="title">dev-orchestrator — Animated Skill &amp; Gate Workflow</title>
-  <desc id="desc">Animated overview of the three composable meta-systems: build-feature, review-changes, and fix-bug.</desc>
+  <desc id="desc">The build-feature and fix-bug workflows use review-changes for self-review. The temporary alias is pr-review. Preflight chooses among readability-review, spec-alignment-review, edge-case-and-invariant-review, test-integrity-review, security-and-hygiene-review, repo-conventions-review and performance-and-cost-review. A complete review without blockers and up-to-date checks are required for commit approval. After approval, the staged changes must match the reviewed files. Record each commit and run compound-learning after the release gate passes.</desc>
 
   <defs>
     <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
@@ -182,8 +182,8 @@
   <!-- Header -->
   <text x="26" y="34" class="title">dev-orchestrator</text>
   <rect x="188" y="18" width="214" height="22" rx="11" fill="#1e293b" stroke="#334155"/>
-  <text x="202" y="32.5" class="pill-text mono" fill="#38bdf8">TOKEN-BOUNDED · DETERMINISTIC</text>
-  <text x="26" y="54" class="subtitle">Three composable meta-systems built from atomic SKILL.md modules + zero-dependency Python gate scripts</text>
+  <text x="202" y="32.5" class="pill-text mono" fill="#38bdf8">DIFF LIMITS · AUTOMATED CHECKS</text>
+  <text x="26" y="54" class="subtitle">Three workflows for Codex ($skill) and Claude Code (/dev-orchestrator:skill) with standalone Python checks</text>
 
   <!-- Live Phase Badge (Top Right) -->
   <rect x="748" y="18" width="188" height="32" rx="8" fill="#161b22" stroke="#334155"/>
@@ -217,14 +217,14 @@
   <!-- ===================================================================== -->
   <rect x="24" y="68" width="912" height="190" rx="12" fill="#101826" stroke="#1e3a5f" stroke-width="1.5"/>
   <rect x="38" y="78" width="194" height="20" rx="5" fill="#0c2d48"/>
-  <text x="46" y="91.5" class="pill-text mono" fill="#38bdf8">META-SYSTEM #1 · /build-feature</text>
+  <text x="46" y="91.5" class="pill-text mono" fill="#38bdf8">META-SYSTEM #1 · $build-feature</text>
   <rect x="646" y="78" width="276" height="20" rx="10" fill="#0c2438" stroke="#1d4ed8"/>
-  <text x="658" y="91.5" class="mono" font-size="9.5" fill="#bae6fd">/dev-orchestrator:build-feature [--resume]</text>
+  <text x="658" y="91.5" class="mono" font-size="9.5" fill="#bae6fd">/dev-orchestrator:build-feature</text>
 
   <!-- Dedicated Loop-Back Lane Inside Meta-System #1 -->
   <path class="loop-line" d="M 822 124 L 822 111 L 366 111 L 366 122" marker-end="url(#arr-muted)"/>
   <rect x="496" y="102" width="188" height="17" rx="4" fill="#101826"/>
-  <text x="504" y="114" class="mono" font-size="9.5" fill="#94a3b8">Next slice: /clear → --resume</text>
+  <text x="504" y="114" class="mono" font-size="9.5" fill="#94a3b8">Next slice → --resume &lt;slug&gt;</text>
 
   <!-- Stage 1-3 Card -->
   <rect x="38" y="124" width="200" height="122" class="card p1"/>
@@ -232,9 +232,9 @@
   <text x="58" y="146.5" class="pill-text mono" fill="#38bdf8">STAGES 1–3 · SPEC</text>
   <text x="50" y="170" class="card-title">spec-to-ac</text>
   <text x="128" y="170" class="card-script mono" fill="#38bdf8">spec_gate.py</text>
-  <text x="50" y="190" class="bullet">• Auto-tier: small / standard</text>
-  <text x="50" y="208" class="bullet">• End-to-end vertical slices</text>
-  <text x="50" y="226" class="bullet">• Human Gate #1 (AC confirm)</text>
+  <text x="50" y="190" class="bullet">• Auto-select small or standard</text>
+  <text x="50" y="208" class="bullet">• Plan end-to-end vertical slices</text>
+  <text x="50" y="226" class="bullet">• Human Gate #1 · ACs and slices</text>
 
   <!-- Arrow 1 -> 2 -->
   <line x1="238" y1="185" x2="264" y2="185" class="flow-line" stroke="#38bdf8" marker-end="url(#arr-cyan)"/>
@@ -245,9 +245,9 @@
   <text x="286" y="146.5" class="pill-text mono" fill="#f59e0b">STAGE 4 · VERTICAL TDD</text>
   <text x="278" y="170" class="card-title">tdd-slice</text>
   <text x="342" y="170" class="card-script mono" fill="#f59e0b">slice_guard.py</text>
-  <text x="278" y="190" class="bullet">• 1 test → green → De-Slop</text>
-  <text x="278" y="208" class="bullet">• Path lock &amp; diff-size cap</text>
-  <text x="278" y="226" class="bullet">• Hard stop after 3 retries</text>
+  <text x="278" y="190" class="bullet">• Red → green → refactor → simplify</text>
+  <text x="278" y="208" class="bullet">• Check paths and diff size</text>
+  <text x="278" y="226" class="bullet">• Stop at 3 failures per slice</text>
 
   <!-- Arrow 2 -> 3 -->
   <line x1="466" y1="185" x2="492" y2="185" class="flow-line" stroke="#f59e0b" marker-end="url(#arr-amber)"/>
@@ -258,47 +258,47 @@
   <text x="514" y="146.5" class="pill-text mono" fill="#34d399">STAGE 5a · VERIFY AC</text>
   <text x="506" y="170" class="card-title">verify-ac</text>
   <text x="572" y="170" class="card-script mono" fill="#34d399">verify_gate.py</text>
-  <text x="506" y="190" class="bullet">• Default-FAIL every AC</text>
-  <text x="506" y="208" class="bullet">• Command / runtime proof</text>
-  <text x="506" y="226" class="bullet">• Explicit manual confirm</text>
+  <text x="506" y="190" class="bullet">• Each AC fails until proven</text>
+  <text x="506" y="208" class="bullet">• Commands or runtime evidence</text>
+  <text x="506" y="226" class="bullet">• Confirm manual or narrative proof</text>
 
   <!-- Stage 6 / Human Gate #2 Card -->
   <rect x="722" y="124" width="200" height="122" class="card p6"/>
   <rect x="734" y="134" width="132" height="18" rx="4" fill="#2a1d4a"/>
   <text x="742" y="146.5" class="pill-text mono" fill="#a78bfa">GATE #2 &amp; STAGE 6</text>
   <text x="734" y="170" class="mono" font-size="9.5" font-weight="600" fill="#a78bfa">audit_brief → release_gate</text>
-  <text x="734" y="190" class="bullet">• 1-screen brief + Attention Map</text>
-  <text x="734" y="208" class="bullet">• 1-click commit approval</text>
-  <text x="734" y="226" class="bullet">• Risk-triggered rollback</text>
+  <text x="734" y="190" class="bullet">• Reject stale reports</text>
+  <text x="734" y="208" class="bullet">• Approve → stage → --check-index</text>
+  <text x="734" y="226" class="bullet">• High risk requires a rollback plan</text>
 
   <!-- ===================================================================== -->
   <!-- META-SYSTEM #2 CONTAINER: /review-changes                             -->
   <!-- ===================================================================== -->
   <rect x="24" y="292" width="912" height="192" rx="12" fill="#131926" stroke="#312e81" stroke-width="1.5"/>
   <rect x="38" y="302" width="214" height="20" rx="5" fill="#1e1b4b"/>
-  <text x="46" y="315.5" class="pill-text mono" fill="#a5b4fc">META-SYSTEM #2 · /review-changes</text>
+  <text x="46" y="315.5" class="pill-text mono" fill="#a5b4fc">META-SYSTEM #2 · $review-changes</text>
   <rect x="264" y="302" width="530" height="20" rx="10" fill="#1e1b4b" stroke="#4f46e5"/>
   <text x="276" y="315.5" class="mono" font-size="9.5" fill="#c7d2fe">/dev-orchestrator:review-changes [--scope working|staged|unstaged|branch | --pr 123]</text>
 
   <!-- Connector 5a -> 5b (down into Meta-System #2 above Layer 1) -->
   <path class="flow-line" stroke="#34d399" d="M 594 246 L 594 275 L 145 275 L 145 290" marker-end="url(#arr-emerald)"/>
   <rect x="274" y="266" width="194" height="17" rx="4" fill="#0d1117"/>
-  <text x="282" y="278" class="mono" font-size="9.5" fill="#34d399">exit 0 → Stage 5b self-review</text>
+  <text x="282" y="278" class="mono" font-size="9.5" fill="#34d399">All ACs pass → 5b self-review</text>
 
   <!-- Connector 5b -> Human Gate #2 (clear vertical corridor at x=822) -->
   <path class="flow-line" stroke="#818cf8" d="M 822 332 L 822 250" marker-end="url(#arr-violet)"/>
   <rect x="752" y="266" width="144" height="17" rx="4" fill="#0d1117"/>
-  <text x="760" y="278" class="mono" font-size="9.5" fill="#a78bfa">0 blocking → Gate #2</text>
+  <text x="760" y="278" class="mono" font-size="9.5" fill="#a78bfa">Exit 0 → Gate #2</text>
 
   <!-- Layer 1: Pre-Flight -->
   <rect x="38" y="332" width="214" height="140" class="subcard p4"/>
   <rect x="50" y="342" width="128" height="18" rx="4" fill="#1e1b4b"/>
   <text x="58" y="354.5" class="pill-text mono" fill="#818cf8">LAYER 1 · PREFLIGHT</text>
   <text x="50" y="378" class="card-script mono" fill="#a5b4fc">preflight.py</text>
-  <text x="50" y="398" class="bullet">• Auto-ignores lock &amp; gen files</text>
-  <text x="50" y="416" class="bullet">• Signal-aware skill routing</text>
-  <text x="50" y="434" class="bullet">• Per-skill diff slices</text>
-  <text x="50" y="452" class="bullet">• Hard token cap (exit 3)</text>
+  <text x="50" y="398" class="bullet">• Filter lockfiles and generated files</text>
+  <text x="50" y="416" class="bullet">• Select skills by diff and context</text>
+  <text x="50" y="434" class="bullet">• Private manifest and diff slices</text>
+  <text x="50" y="452" class="bullet">• Exceed --max-lines → exit 3</text>
 
   <!-- Arrow L1 -> L2 -->
   <line x1="252" y1="402" x2="278" y2="402" class="flow-line" stroke="#818cf8" marker-end="url(#arr-indigo)"/>
@@ -307,28 +307,28 @@
   <rect x="282" y="332" width="380" height="140" class="subcard p5"/>
   <rect x="294" y="342" width="152" height="18" rx="4" fill="#1e1b4b"/>
   <text x="302" y="354.5" class="pill-text mono" fill="#818cf8">LAYER 2 · ATOMIC LENSES</text>
-  <text x="456" y="354.5" class="lens-sub">Fast 1-pass or Deep isolated</text>
+  <text x="456" y="354.5" class="lens-sub">Fast · one reviewer / Deep · one per lens</text>
 
-  <!-- Core Lenses (Always On) -->
-  <text x="294" y="374" class="lens-sub">CORE LENSES (ALWAYS ON)</text>
+  <!-- Core lenses selected by changed files and task context -->
+  <text x="294" y="374" class="lens-sub">CORE LENSES BY FILE AND CONTEXT</text>
   <rect x="294" y="380" width="172" height="22" class="lens-core lens-pulse-1"/>
-  <text x="305" y="394.5" class="lens-text mono">readability-review</text>
+  <text x="305" y="394.5" class="lens-text mono">Readability</text>
   <rect x="476" y="380" width="174" height="22" class="lens-core lens-pulse-1"/>
-  <text x="486" y="394.5" class="lens-text mono">spec-alignment-review</text>
+  <text x="486" y="394.5" class="lens-text mono">Spec alignment</text>
 
   <rect x="294" y="407" width="172" height="22" class="lens-core lens-pulse-1"/>
-  <text x="303" y="421.5" class="lens-text mono">edge-case-invariant</text>
+  <text x="303" y="421.5" class="lens-text mono">Edge cases &amp; invariants</text>
   <rect x="476" y="407" width="174" height="22" class="lens-core lens-pulse-1"/>
-  <text x="486" y="421.5" class="lens-text mono">test-integrity-review</text>
+  <text x="486" y="421.5" class="lens-text mono">Test integrity</text>
 
   <!-- Signal-Routed Lenses -->
-  <text x="294" y="442" class="lens-sub">SIGNAL-ROUTED (RISK &amp; DIFF TRIGGERS)</text>
+  <text x="294" y="442" class="lens-sub">RISK AND REPOSITORY SIGNALS</text>
   <rect x="294" y="447" width="114" height="19" class="lens-sig lens-pulse-2"/>
-  <text x="303" y="459.5" class="lens-sub mono" fill="#7dd3fc">security-hygiene</text>
+  <text x="303" y="459.5" class="lens-sub mono" fill="#7dd3fc">Security &amp; hygiene</text>
   <rect x="415" y="447" width="118" height="19" class="lens-sig lens-pulse-2"/>
-  <text x="424" y="459.5" class="lens-sub mono" fill="#7dd3fc">repo-conventions</text>
+  <text x="424" y="459.5" class="lens-sub mono" fill="#7dd3fc">Repo conventions</text>
   <rect x="540" y="447" width="110" height="19" class="lens-sig lens-pulse-2"/>
-  <text x="551" y="459.5" class="lens-sub mono" fill="#7dd3fc">perf-and-cost</text>
+  <text x="551" y="459.5" class="lens-sub mono" fill="#7dd3fc">Performance &amp; cost</text>
 
   <!-- Arrow L2 -> L3 -->
   <line x1="662" y1="402" x2="688" y2="402" class="flow-line" stroke="#818cf8" marker-end="url(#arr-indigo)"/>
@@ -338,26 +338,26 @@
   <rect x="704" y="342" width="142" height="18" rx="4" fill="#1e1b4b"/>
   <text x="712" y="354.5" class="pill-text mono" fill="#818cf8">LAYER 3 · SYNTHESIZE</text>
   <text x="704" y="378" class="card-script mono" fill="#a5b4fc">synthesize.py</text>
-  <text x="704" y="398" class="bullet">• Strict JSON schema check</text>
-  <text x="704" y="416" class="bullet">• Diff-hunk citation grounding</text>
-  <text x="704" y="434" class="bullet">• Overlap deduplication</text>
-  <text x="704" y="452" class="bullet">• self vs teammate gating</text>
+  <text x="704" y="398" class="bullet">• One valid result per selected lens</text>
+  <text x="704" y="416" class="bullet">• Check citations against diff hunks</text>
+  <text x="704" y="434" class="bullet">• Merge duplicates on shared lines</text>
+  <text x="704" y="452" class="bullet">• Apply self or teammate filters</text>
 
   <!-- ===================================================================== -->
   <!-- META-SYSTEM #3 CONTAINER: /fix-bug                                    -->
   <!-- ===================================================================== -->
   <rect x="24" y="498" width="912" height="78" rx="12" fill="#171421" stroke="#4c2c3d" stroke-width="1.5" class="p-fix"/>
   <rect x="38" y="508" width="164" height="20" rx="5" fill="#3d1726"/>
-  <text x="46" y="521.5" class="pill-text mono" fill="#fb7185">META-SYSTEM #3 · /fix-bug</text>
+  <text x="46" y="521.5" class="pill-text mono" fill="#fb7185">META-SYSTEM #3 · $fix-bug</text>
   <rect x="666" y="508" width="256" height="20" rx="10" fill="#2b1220" stroke="#be123c"/>
-  <text x="678" y="521.5" class="mono" font-size="9.5" fill="#fecdd3">/dev-orchestrator:fix-bug (repro-first)</text>
+  <text x="678" y="521.5" class="mono" font-size="9.5" fill="#fecdd3">/dev-orchestrator:fix-bug</text>
 
   <rect x="38" y="538" width="242" height="26" class="mini-box" stroke="#fb7185"/>
-  <text x="50" y="554.5" class="lens-text mono" fill="#fda4af">repro_gate.py (failing lock + spec)</text>
+  <text x="50" y="554.5" class="lens-text mono" fill="#fda4af">repro_gate.py (baseline proof + spec)</text>
   <line x1="280" y1="551" x2="302" y2="551" class="flow-line" stroke="#fb7185" marker-end="url(#arr-rose)"/>
 
   <rect x="306" y="538" width="168" height="26" class="mini-box" stroke="#f59e0b"/>
-  <text x="320" y="554.5" class="lens-text mono" fill="#fcd34d">slice_guard (≤200L)</text>
+  <text x="320" y="554.5" class="lens-text mono" fill="#fcd34d">slice_guard (200L default)</text>
   <line x1="474" y1="551" x2="496" y2="551" class="flow-line" stroke="#f59e0b" marker-end="url(#arr-amber)"/>
 
   <rect x="500" y="538" width="122" height="26" class="mini-box" stroke="#34d399"/>
@@ -369,7 +369,7 @@
   <line x1="770" y1="551" x2="792" y2="551" class="flow-line" stroke="#818cf8" marker-end="url(#arr-indigo)"/>
 
   <rect x="796" y="538" width="126" height="26" class="mini-box" stroke="#a78bfa"/>
-  <text x="820" y="554.5" class="lens-text mono" fill="#ddd6fe">audit_brief</text>
+  <text x="820" y="554.5" class="lens-text mono" fill="#ddd6fe">Gate #2 → release</text>
 
   <!-- ===================================================================== -->
   <!-- BOTTOM LIVE WALKTHROUGH STRIP                                         -->
@@ -378,12 +378,12 @@
   <text x="42" y="610" class="sec-label" fill="#94a3b8">LIVE WALKTHROUGH (15s LOOP)</text>
 
   <!-- Rotating Walkthrough Explanations -->
-  <text x="42" y="631" class="mono step-1" font-size="11" fill="#e2e8f0">1/6  Spec &amp; Lock: spec-to-ac grills edge cases; spec_gate.py enforces runnable vertical slices → Human Gate #1.</text>
-  <text x="42" y="631" class="mono step-2" font-size="11" fill="#e2e8f0">2/6  TDD / Fix-Bug: tdd-slice or /fix-bug (repro_gate.py failing lock) writes minimal fix; slice_guard caps diff.</text>
-  <text x="42" y="631" class="mono step-3" font-size="11" fill="#e2e8f0">3/6  Default-FAIL Verify: verify_gate.py runs command/runtime ACs; blocks review until every slice AC proves PASS.</text>
-  <text x="42" y="631" class="mono step-4" font-size="11" fill="#e2e8f0">4/6  Pre-Flight: preflight.py ignores lockfiles/generated code, routes signal-triggered lenses, enforces token budget.</text>
-  <text x="42" y="631" class="mono step-5" font-size="11" fill="#e2e8f0">5/6  Grounded Lenses: atomic skills return JSON; synthesize.py verifies diff-hunk citations, dedupes &amp; gates noise.</text>
-  <text x="42" y="631" class="mono step-6" font-size="11" fill="#e2e8f0">6/6  Audit &amp; Release: audit_brief.py renders 1-screen brief + top-3 Attention Map → commit, /clear, release_gate.py.</text>
+  <text x="42" y="631" class="mono step-1" font-size="11" fill="#e2e8f0">1/6  Approve the acceptance criteria (ACs) and slices for this spec revision. Recheck approval on resume.</text>
+  <text x="42" y="631" class="mono step-2" font-size="11" fill="#e2e8f0">2/6  One failing test at a time. Reproduce bugs first. Guard and verification share a three-failure limit per slice (exit 4).</text>
+  <text x="42" y="631" class="mono step-3" font-size="11" fill="#e2e8f0">3/6  Verify every AC. Runtime evidence must match this run. Manual checks and narrative evidence need user confirmation.</text>
+  <text x="42" y="631" class="mono step-4" font-size="11" fill="#e2e8f0">4/6  Preflight limits the diff to 1,200 lines by default. Tokens are estimates. On exit 3, stop and suggest --paths.</text>
+  <text x="42" y="631" class="mono step-5" font-size="11" fill="#e2e8f0">5/6  Each selected lens must return one valid result. Merge same-file overlaps only when titles and actions match.</text>
+  <text x="42" y="631" class="mono step-6" font-size="11" fill="#e2e8f0">6/6  Approve → stage → --check-index → commit → record SHA. After all slices, run release_gate then compound-learning.</text>
 
   <!-- Progress Track + Animated Bar -->
   <line x1="42" y1="647" x2="918" y2="647" stroke="#263042" stroke-width="4" stroke-linecap="round"/>
@@ -391,10 +391,10 @@
 
   <!-- Color Legend -->
   <circle cx="48" cy="663" r="3.5" fill="#38bdf8"/><text x="58" y="666.5" class="lens-sub">Spec</text>
-  <circle cx="104" cy="663" r="3.5" fill="#fb7185"/><text x="114" y="666.5" class="lens-sub">Repro Lock (/fix-bug)</text>
+  <circle cx="104" cy="663" r="3.5" fill="#fb7185"/><text x="114" y="666.5" class="lens-sub">Repro Lock ($fix-bug)</text>
   <circle cx="238" cy="663" r="3.5" fill="#f59e0b"/><text x="248" y="666.5" class="lens-sub">TDD &amp; Guardrails</text>
   <circle cx="358" cy="663" r="3.5" fill="#34d399"/><text x="368" y="666.5" class="lens-sub">Verify AC</text>
   <circle cx="436" cy="663" r="3.5" fill="#818cf8"/><text x="446" y="666.5" class="lens-sub">Review Changes</text>
   <circle cx="544" cy="663" r="3.5" fill="#a78bfa"/><text x="554" y="666.5" class="lens-sub">Gate #2 &amp; Release</text>
-  <text x="692" y="666.5" class="lens-sub mono" fill="#64748b">Exit codes: 0 pass · 2 gate · 3/4 cap</text>
+  <text x="692" y="666.5" class="lens-sub mono" fill="#64748b">Review exit 0 OK · 2 blocked · 4 incomplete</text>
 </svg>
