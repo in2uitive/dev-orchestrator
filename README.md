@@ -3,9 +3,17 @@
 [![CI](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-**Decide what to build and when it’s ready to commit.** dev-orchestrator gives you a short recommendation in **Claude Code** or **Codex**, with the evidence and trade-offs behind it.
+A plugin for **Claude Code** and **Codex** that helps you decide whether an agent’s changes are ready to commit.
 
-The agent checks your repository first and follows its conventions for routine choices. It asks for clarification only when the answer affects behavior, scope, risk or how you’ll verify the result.
+## Why use dev-orchestrator?
+
+**Use it when a change is easy to describe and hard to verify.** In our checkout test, all four requests succeeded both before and after the fix. The difference only showed up when we counted charge records. They dropped from four to one.
+
+You agree on what to measure before the agent builds a feature. Testing and independent review are built in, so you don’t have to ask for them in every prompt. Before you commit, you see the results, review findings and remaining risks in one short message.
+
+The workflow stops if the review is incomplete or the staged changes differ from what you approved.
+
+Already have a diff and just want a second opinion? Run `review-changes` on its own.
 
 [See both approval gates](#what-you-decide) · [Quick start](#quick-start) · [Workflow diagram](#how-it-works) · [Reference](#reference)
 
