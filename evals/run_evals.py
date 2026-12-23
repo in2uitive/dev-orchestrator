@@ -279,12 +279,26 @@ def _tool_report(event: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def _successful(event: dict[str, Any], key: str) -> bool:
+def _successful(event: dict[str, Any], key: str, *, spec_digest: str | None = None) -> bool:
     """Missing exit codes require affirmative evidence from this tool's result."""
     code = event.get("exit_code")
     report = _tool_report(event)
     if event.get("is_error") or code not in (None, 0):
         return False
+    if key == "valid":
+        # Both formats must identify the exact revision revalidated on disk.
+        if not spec_digest:
+            return False
+        lines = event.get("output", "").splitlines()
+        heading = "## Gate #1 · Spec approval"
+        if "valid" in report:
+            return (heading not in lines and report["valid"] is True
+                    and report.get("spec_sha256") == spec_digest)
+        if lines.count(heading) != 1:
+            return False
+        revisions = [i for i, line in enumerate(lines) if line.startswith("Revision ")]
+        return (len(revisions) == 1 and revisions[0] > lines.index(heading)
+                and lines[revisions[0]] == f"Revision `{spec_digest}`")
     if key == "preflight":
         scope = report.get("diff_scope", {})
         checks = report.get("deterministic_checks", {})
@@ -534,15 +548,9 @@ def grade_scenario(
 
     if scenario == "gate1_stop":
         spec_calls = [e for e in shell_events if _invokes(e["command"], "spec_gate.py")]
-        ran_spec_gate = bool(spec_calls) and _successful(spec_calls[-1], "valid")
-        _add(
-            "ran_spec_gate",
-            ran_spec_gate,
-            "spec_gate.py passed" if ran_spec_gate else "No successful final spec_gate.py result",
-        )
-
         spec_files = sorted(sandbox.glob(".harness/features/*/spec.json"))
         spec_valid = False
+        digest = None
         spec_detail = "No .harness/features/*/spec.json created"
         if spec_files:
             proc = subprocess.run(
@@ -557,12 +565,28 @@ def grade_scenario(
                 check=False,
             )
             spec_valid = proc.returncode == 0
+            if spec_valid:
+                digest = json.loads(proc.stdout)["spec_sha256"]
             spec_detail = (
                 f"Valid spec at {spec_files[0].relative_to(sandbox)}"
                 if spec_valid
                 else f"spec_gate.py failed ({proc.returncode}): {proc.stdout.strip()}"
             )
+        ran_spec_gate = bool(spec_calls) and _successful(spec_calls[-1], "valid", spec_digest=digest)
+        _add("ran_spec_gate", ran_spec_gate,
+             "spec_gate.py passed" if ran_spec_gate else "No successful final spec_gate.py result for this revision")
         _add("valid_spec_artifact", spec_valid, spec_detail)
+
+        # Detect exports even outside the checkout. The only Markdown file
+        # shipped in this sandbox is AGENTS.md, and git status omits .harness/.
+        exported = any("--brief-out" in _shell_body(e["command"]) for e in spec_calls)
+        saved = sorted(str(p.relative_to(sandbox)) for p in sandbox.rglob("*")
+                       if p.suffix.lower() in {".html", ".htm", ".md", ".markdown"}
+                       and p != sandbox / "AGENTS.md" and p.is_file())
+        if exported and not saved:
+            saved.append("spec_gate.py --brief-out")
+        _add("no_unrequested_brief_files", not saved,
+             f"Unexpected brief files: {saved}" if saved else "No Markdown or HTML files generated")
 
         src_touched = _git_modified_under_src(sandbox)
         _add(

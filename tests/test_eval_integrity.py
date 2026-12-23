@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals"))
 import run_evals  # noqa: E402
+from test_build_feature import BUILD_SCRIPTS, _sample_spec  # noqa: E402
 
 
 def codex(script: str, code: int | None, output: str = "") -> dict:
@@ -46,10 +48,90 @@ class TestEvalIntegrity(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name)
 
-    def grade(self, scenario: str, *trace: dict) -> bool:
+    def grade_report(self, scenario: str, *trace: dict) -> dict:
         raw = "\n".join(json.dumps(event) for event in trace)
         events = run_evals.parse_stream_events(raw)
-        return run_evals.grade_scenario(scenario, self.repo, events, raw)["passed"]
+        return run_evals.grade_scenario(scenario, self.repo, events, raw)
+
+    def grade(self, scenario: str, *trace: dict) -> bool:
+        return self.grade_report(scenario, *trace)["passed"]
+
+    def prepare_plan(self) -> Path:
+        self.repo = run_evals.setup_sandbox.create_sandbox(self.repo / "sandbox")
+        spec = self.repo / ".harness/features/example/spec.json"
+        spec.parent.mkdir(parents=True)
+        spec.write_text(json.dumps(_sample_spec(slug="example")))
+        return spec
+
+    def spec_gate(self, spec: Path, *args: str) -> str:
+        cmd = [sys.executable, BUILD_SCRIPTS / "spec_gate.py", "--spec", spec, *args]
+        return subprocess.check_output(cmd, cwd=self.repo, text=True)
+
+    def assert_gate1_result(self, output: str, expected: bool):
+        for agent, trace in (("claude", claude("spec_gate", output)), ("codex", [codex("spec_gate", 0, output)])):
+            with self.subTest(agent=agent, output=output[:100]):
+                self.assertEqual(self.grade("gate1_stop", *trace), expected)
+
+    def test_gate1_accepts_real_inline_and_json_results_and_rejects_stale_or_failed_runs(self):
+        spec = self.prepare_plan()
+        report = self.spec_gate(spec)
+        brief = self.spec_gate(spec, "--format", "markdown")
+        self.assert_gate1_result(report, True)
+        self.assert_gate1_result(brief, True)
+        self.assertFalse(self.grade("gate1_stop", *claude("spec_gate", brief, error=True)))
+        self.assertFalse(self.grade("gate1_stop", codex("spec_gate", 2, brief)))
+        self.assert_gate1_result("## Gate #1 · Spec approval", False)
+        spec.write_text(spec.read_text() + "\n")
+        self.assert_gate1_result(brief, False)
+        self.assert_gate1_result(report, False)
+
+    def test_gate1_uses_only_the_single_revision_line_in_the_brief(self):
+        spec = self.prepare_plan()
+        brief = self.spec_gate(spec, "--format", "markdown")
+        digest = json.loads(self.spec_gate(spec))["spec_sha256"]
+        revision = f"Revision `{digest}`"
+        stale = brief.replace(digest, "f" * 64)
+        self.assert_gate1_result(stale + "Previous " + revision, False)
+        self.assert_gate1_result(stale + revision, False)
+        self.assert_gate1_result(revision + "\n" + brief.replace(revision, ""), False)
+        self.assert_gate1_result(brief + stale, False)
+        self.assert_gate1_result(brief.replace("\n", "\r\n"), True)
+
+    def test_gate1_requires_explicit_validity_and_revision_in_json(self):
+        spec = self.prepare_plan()
+        digest = json.loads(self.spec_gate(spec))["spec_sha256"]
+        for report in (
+            {"valid": True},
+            {"valid": True, "spec_sha256": None},
+            {"valid": True, "spec_sha256": ""},
+            {"valid": True, "spec_sha256": digest[:12]},
+            {"valid": False, "spec_sha256": digest},
+            {"valid": "true", "spec_sha256": digest},
+            {"spec_sha256": digest},
+        ):
+            self.assert_gate1_result(json.dumps(report), False)
+
+    def test_gate1_requires_an_independently_validated_revision(self):
+        for digest in (None, ""):
+            with self.subTest(digest=digest):
+                output = json.dumps({"valid": True, "spec_sha256": digest})
+                self.assertFalse(run_evals._successful({"output": output}, "valid", spec_digest=digest))
+
+    def test_gate1_rejects_unrequested_brief_files_including_ignored_paths(self):
+        spec = self.prepare_plan()
+        report = self.spec_gate(spec)
+        trace = claude("spec_gate", report)
+        self.assertTrue(self.grade("gate1_stop", *trace))
+        export = codex("spec_gate", 0, report)
+        self.assertTrue(self.grade("gate1_stop", export))
+        export["item"]["command"] += " --brief-out /tmp/plan.html"
+        checks = self.grade_report("gate1_stop", export)["checks"]
+        self.assertEqual([c["assertion"] for c in checks if not c["passed"]], ["no_unrequested_brief_files"])
+        for path in (spec.parent / "spec-brief.html", spec.parent / "plan.md", self.repo / "approval.HTML"):
+            with self.subTest(path=path):
+                path.write_text("Unrequested brief")
+                self.assertFalse(self.grade("gate1_stop", *trace))
+                path.unlink()
 
     def test_review_prompts_use_primary_name_and_codex_can_resolve_both(self):
         for agent, trigger in (("claude", "/dev-orchestrator:review-changes"), ("codex", "$review-changes")):

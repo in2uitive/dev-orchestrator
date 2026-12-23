@@ -33,7 +33,9 @@ This reads the local `.harness/telemetry.jsonl`. Add `--kind feature` or `--kind
 
 ## 3. Propose and record improvements
 
-Propose up to three concrete changes supported by the data. Prefer a targeted regression test, linter, check, or ignore rule in `.dev-orchestrator.json`. For a recurring convention, suggest one line in `AGENTS.md` or `CLAUDE.md`. For a subtle root cause, consider a short `docs/solutions/<slug>.md` note covering the symptom, cause, fix and invariant.
+If no pattern warrants action, say so briefly and stop. Otherwise group up to three proposals in one message, most consequential first. For each, show the observed recurrence and its impact, the smallest useful change and its likely cost or limitation. Distinguish unreviewed findings from dismissals. Avoid asking the user to classify old findings.
+
+Prefer a targeted regression test, linter, check, or ignore rule in `.dev-orchestrator.json`. For a recurring convention, suggest one line in `AGENTS.md` or `CLAUDE.md`. For a subtle root cause, consider a short `docs/solutions/<slug>.md` note covering the symptom, cause, fix and invariant.
 
 Obtain user approval before applying proposed guardrails. Once applied, record each change with a concise summary free of secrets, private logs and personal data. Choose the applicable category from `lint`, `test`, `ignore`, `rule` and `doc`.
 

@@ -14,7 +14,7 @@ DIR=".harness/features/<slug>"
 
 ## Stages 1–3 and resume
 
-For a new feature, follow `$PLUGIN_ROOT/skills/spec-to-ac/SKILL.md` to scope, select tier, validate and initialize once. **Human Gate #1** requires explicit user approval of ACs and slices. Record it for the presented revision with `--record-approval`.
+For a new feature, follow `$PLUGIN_ROOT/skills/spec-to-ac/SKILL.md` to scope, validate and initialize once. Present **Gate #1 · Spec approval** in inline Markdown. Require explicit approval of criteria and slices before `--record-approval`. Both gates use chat by default. Only export HTML for gates the user explicitly names for HTML.
 
 For a status request or `--resume <slug>`, inspect saved progress. Omit the selector to list all workflows.
 
@@ -22,7 +22,7 @@ For a status request or `--resume <slug>`, inspect saved progress. Omit the sele
 python3 "$PLUGIN_ROOT/scripts/workflow.py" status --repo . --feature "<slug>"
 ```
 
-Report progress and stop for status-only requests. On `inspect`, resolve the mismatch before continuing. For `replan`, follow the recovery steps in `verify-ac`. Status is advisory. On **every** resume, before Stage 4 and after any spec edit, require exit `0` from the approval check.
+Report the active slice, any blocker and the next action in one line. Stop for status-only requests. On `inspect`, resolve the mismatch before continuing. For `replan`, follow the recovery steps in `verify-ac`. Status is advisory. On **every** resume, before Stage 4 and after any spec edit, require exit `0` from the approval check.
 
 ```bash
 python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
@@ -50,18 +50,23 @@ python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
 
 Follow `$PLUGIN_ROOT/skills/review-changes/SKILL.md` with `--scope working --mode self --skip-checks --pr-context-file "$DIR/pr-context-$SLICE.json" --slice-guard-report "$DIR/slice-guard-$SLICE.json"`. Save results via `synthesize.py --format json --out "$DIR/review-$SLICE.json"`. On exit `4`, collect corrected responses and rerun synthesis. Fix blockers and repeat Stages 4–5b after edits. Require synthesis exit `0` with `complete: true`.
 
-## Human Gate #2. Approve and commit
+## Gate #2 · Commit approval
 
-On `standard` tier write `$DIR/notes-$SLICE.json` with `assumptions`, `mental_model` and `key_invariant`. On `small` omit `--notes` if unused. Render the audit brief and attention map.
+On `standard` tier write `$DIR/notes-$SLICE.json` with `assumptions`, `mental_model` and `key_invariant`. On `small` omit `--notes` if unused. Set `MESSAGE` to the proposed commit message.
 
 ```bash
 python3 "$PLUGIN_ROOT/skills/build-feature/scripts/audit_brief.py" \
   --spec "$DIR/spec.json" --slice "$SLICE" --slice-guard "$DIR/slice-guard-$SLICE.json" \
   --verification "$DIR/verification-$SLICE.json" --review "$DIR/review-$SLICE.json" \
-  --notes "$DIR/notes-$SLICE.json" --repo . --max-attention 3
+  --notes "$DIR/notes-$SLICE.json" --repo . --max-attention 3 \
+  --commit-message "$MESSAGE" --format markdown
 ```
 
-Require exit `0` before presenting the brief and proposed commit message. Only after explicit commit approval, stage just the reviewed changes and repeat the same brief with **`--check-index`**. Stop on a mismatch. Preserve unrelated staged work. For changed content or stale reports, repeat Stages 4–5b and renew approval. Commit only after the staged check passes. Record the full commit ID.
+Only for an explicit HTML request covering this gate, add `--brief-out "$DIR/commit-brief-$SLICE.html"` and link the result. If the filename is taken, retry with an unused name. Never save a brief by default, even for complex evidence. If blocked, explain the failure, impact and next action. Require exit `0` before asking for approval.
+
+Present one concise Markdown brief in chat. Lead with your recommendation and observed behavior. Use a small table for comparisons with measured baselines. Summarize verification, scope, review findings, skipped checks and risks. Include the proposed message. Ask once whether to commit this reviewed slice. Stop for the answer.
+
+Only after explicit commit approval, stage just the reviewed changes and repeat the same command with **`--check-index`**, omitting `--brief-out`. Stop on a mismatch. Preserve unrelated staged work. For changed content or stale reports, repeat Stages 4–5b and renew approval. Commit only after the staged check passes. Record the full commit ID.
 
 ```bash
 python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \

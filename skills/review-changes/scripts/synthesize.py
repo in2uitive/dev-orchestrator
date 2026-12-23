@@ -27,6 +27,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from shared import briefs  # noqa: E402
+
 SCHEMA_VERSION = "1.0"
 VALID_STATUSES = ("pass", "issues_found", "not_applicable")
 VALID_SEVERITIES = ("blocking", "suggestion", "nit")
@@ -288,23 +294,23 @@ def synthesize(
         review_errors.append("Missing or invalid diff_scope.recommended_skills")
         expected = []
 
-    responses: Counter[str] = Counter()
+    responses: dict[str, list[Any]] = {}
     valid_findings: list[dict[str, Any]] = []
     quarantined: list[dict[str, Any]] = []
 
     for raw_output in skill_outputs:
         skill_name, valid, rejected = validate_skill_output(raw_output)
-        responses[skill_name] += 1
+        responses.setdefault(skill_name, []).append(raw_output)
         quarantined.extend(rejected)
         valid_findings.extend(valid)
 
     for name in expected:
-        if not responses[name]:
+        if name not in responses:
             review_errors.append(f"Missing result for {name}")
-    for name, count in responses.items():
+    for name, results in responses.items():
         if name not in expected:
             review_errors.append(f"Unexpected result for {name}")
-        elif count > 1:
+        elif len(results) > 1:
             review_errors.append(f"Duplicate results for {name}")
 
     grounded: list[dict[str, Any]] = []
@@ -328,6 +334,23 @@ def synthesize(
     rejected_skills = {q["skill"]: q["detail"] for q in quarantined}
     for name, reason in rejected_skills.items():
         review_errors.append(f"Invalid result for {name} ({reason})")
+
+    # A valid response can explain why a lens did not apply. Never copy a
+    # reviewer's claimed status or summary after a schema or citation failure.
+    coverage = []
+    for name in expected:
+        answers = responses.get(name, [])
+        summary = ""
+        if not answers:
+            status = "missing"
+        elif len(answers) > 1:
+            status = "duplicate"
+        elif name in rejected_skills:
+            status = "invalid"
+        else:
+            status = answers[0]["status"]
+            summary = answers[0].get("summary", "")
+        coverage.append({"skill_name": name, "status": status, "summary": summary})
 
     deduped, merged_duplicates = deduplicate_findings(grounded)
     surfaced, suppressed = apply_author_mode_gate(
@@ -355,7 +378,8 @@ def synthesize(
         "deterministic_checks": review_input.get("deterministic_checks", {}),
         "complete": not review_errors,
         "review_errors": review_errors,
-        "skills_run": [s for s in expected if responses[s] == 1 and s not in rejected_skills],
+        "skills_run": [row["skill_name"] for row in coverage if row["status"] in VALID_STATUSES],
+        "coverage": coverage,
         "counts": {
             "blocking": blocking_count,
             "suggestion": sum(1 for f in surfaced if f["severity"] == "suggestion"),
@@ -370,34 +394,75 @@ def synthesize(
     }
 
 
+def _inline(value: str) -> str:
+    """Keep untrusted reviewer text on one line without rendering markup."""
+    return briefs.markdown_text(" ".join(value.split()))
+
+
+def _project_checks(checks: Any) -> tuple[str, bool]:
+    """Describe project checks and flag failures using Gate #2's strict pass condition."""
+    if not isinstance(checks, dict) or not isinstance(checks.get("checks", []), list):
+        return "FAILED (invalid check summary). Fix the report and rerun preflight.", True
+
+    results = checks.get("checks", [])
+    failed = []
+    for index, result in enumerate(results, 1):
+        if isinstance(result, dict) and result.get("passed") is True:
+            continue
+        name = result.get("name") if isinstance(result, dict) else None
+        failed.append(_inline(name) if _is_non_empty_str(name) else f"check {index}")
+    if failed or checks.get("all_passed") is False:
+        names = f" ({', '.join(failed)})" if failed else ""
+        return f"FAILED{names}. Fix the failures and rerun preflight.", True
+    if checks.get("skipped"):
+        return "Skipped in this review.", False
+    if not results or checks.get("all_passed") is not True:
+        return "No checks reported.", False
+    return f"Passed ({len(results)} check{'s' if len(results) != 1 else ''})", False
+
+
+def _review_summary(report: dict[str, Any]) -> list[str]:
+    rows = report["coverage"]
+    check_status, checks_failed = _project_checks(report.get("deterministic_checks", {}))
+
+    if not report["complete"]:
+        received = sum(row["status"] in VALID_STATUSES for row in rows)
+        progress = f"{received} of {len(rows)} valid responses. " if rows else ""
+        decision = f"**INCOMPLETE** — {progress}Hold approval. Correct the review results and rerun synthesis."
+    elif report["counts"]["blocking"]:
+        decision = "**Hold approval.** Resolve the blocking findings first."
+    elif not rows:
+        decision = "**No review requested.** Check the scope if you expected changes."
+    elif all(row["status"] == "not_applicable" for row in rows):
+        decision = "**No applicable reviews.** Confirm the scope and exclusions."
+    elif checks_failed:
+        decision = "**Hold approval.** Project checks failed."
+    else:
+        decision = "**No blockers surfaced in this review.**"
+
+    lines = [decision, ""]
+    lines.extend(f"- {_inline(error)}" for error in report["review_errors"])
+    lines.append(f"- **Project checks** · {check_status}")
+    for status, label in (("pass", "Passed"), ("issues_found", "Reported issues")):
+        names = [row["skill_name"] for row in rows if row["status"] == status]
+        if names:
+            lines.append(f"- **{label}** · {', '.join(names)}")
+    for row in rows:
+        if row["status"] == "not_applicable":
+            lines.append(f"- **Not applicable** · {row['skill_name']} — {_inline(row['summary'])}")
+    return lines
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     mode = report["author_mode"]
     counts = report["counts"]
-    checks = report.get("deterministic_checks", {})
 
     lines: list[str] = []
-    title_suffix = f": {report['pr_title']}" if report.get("pr_title") else ""
-    lines.append(f"# Change Review ({mode} mode){title_suffix}")
+    title_suffix = f": {_inline(report['pr_title'])}" if report.get("pr_title") else ""
+    lines.append(f"# Change Review ({_inline(mode)} mode){title_suffix}")
     lines.append("")
 
-    if not report["complete"]:
-        lines.append("**INCOMPLETE** — resolve these errors before approval.")
-        lines.extend(f"- {error}" for error in report["review_errors"])
-        lines.append("")
-
-    # Deterministic check status banner
-    if checks.get("skipped"):
-        lines.append("- **Deterministic Pre-Flight:** Skipped")
-    elif checks.get("all_passed", True):
-        count = len(checks.get("checks", []))
-        lines.append(f"- **Deterministic Pre-Flight:** Passed ({count} check{'s' if count != 1 else ''})")
-    else:
-        failed = [c["name"] for c in checks.get("checks", []) if not c.get("passed")]
-        lines.append(f"- **Deterministic Pre-Flight:** FAILED ({', '.join(failed)})")
-
-    lines.append(
-        f"- **Skills Run:** {', '.join(report['skills_run']) if report['skills_run'] else 'none'}"
-    )
+    lines.extend(_review_summary(report))
     lines.append(
         f"- **Surfaced Findings:** {counts['blocking']} blocking, "
         f"{counts['suggestion']} suggestion{'s' if counts['suggestion'] != 1 else ''}, "
@@ -405,10 +470,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     )
     lines.append("")
 
-    if not report["findings"] and report["complete"]:
-        lines.append("No grounded findings above threshold.")
-        lines.append("")
-    else:
+    if report["findings"]:
         sections = [
             ("blocking", "Blocking Issues"),
             ("suggestion", "Questions & Suggestions" if mode == "teammate" else "Suggestions"),

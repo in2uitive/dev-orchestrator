@@ -722,7 +722,13 @@ class TestAuditBrief(unittest.TestCase):
         files["ver"].write_text(json.dumps({
             "snapshot": snapshot,
             "schema_version": "1.0", "slug": spec["slug"], "slice_id": "SLICE-1", "all_passed": True,
-            "results": [{"ac_id": "AC-1", "statement": spec["acceptance_criteria"][0]["statement"], "verification_type": "command", "status": "PASS", "detail": "Command exited 0 and matched /OK/"}],
+            "results": [
+                {"ac_id": ac["id"], "statement": ac["statement"], "verification_type": ac["verification_type"],
+                 "status": "PASS", "command": ac.get("verify_command"),
+                 "exit_code": 0 if ac["verification_type"] == "command" else None,
+                 "proof": "AC1_OK" if ac["verification_type"] == "command" else "Retry returned 200 with one charge."}
+                for ac in spec["acceptance_criteria"] if ac["id"] in spec["slices"][0]["ac_ids"]
+            ],
         }), encoding="utf-8")
         files["rev"].write_text(json.dumps({
             "snapshot": snapshot,
@@ -746,10 +752,13 @@ class TestAuditBrief(unittest.TestCase):
             md_proc = self._run_brief(fx)
             self.assertEqual(md_proc.returncode, 0, md_proc.stderr)
             md = md_proc.stdout
-            self.assertIn("**Gates:**", md)
-            self.assertIn("Behavioral Proof", md)
+            self.assertIn("1/1 criteria passed", md)
+            self.assertIn("0 blockers", md)
+            self.assertIn("1 suggestion", md)
+            self.assertIn("1 complexity warning", md)
+            self.assertIn("Agreed behavior", md)
             self.assertIn("| `AC-1` |", md)
-            self.assertIn("Attention Map", md)
+            self.assertIn("Where to look", md)
             self.assertLess(md.index("src/findings_target.py"), md.index("src/complex_target.py"))
             self.assertLess(md.index("src/complex_target.py"), md.index("src/auth/tokens.py"))
             self.assertNotIn("src/big_module.py", md)
@@ -795,7 +804,7 @@ class TestAuditBrief(unittest.TestCase):
             }), encoding="utf-8")
             ok = self._run_brief(std_fx, "--notes", str(good_notes))
             self.assertEqual(ok.returncode, 0, ok.stderr)
-            self.assertIn("Mental-Model Notes", ok.stdout)
+            self.assertIn("All JSON reports come from deterministic gates.", ok.stdout)
             self.assertIn("Combine 4 gate outputs into 1 screen.", ok.stdout)
             self.assertIn("Attention Map order is strictly deterministic.", ok.stdout)
 

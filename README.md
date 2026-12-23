@@ -3,12 +3,11 @@
 [![CI](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A modular, deterministic, **token-bounded** engineering harness built on the open **`agentskills.io` (`SKILL.md`)** standard, packaged natively as a **Claude Code plugin** (`.claude-plugin/plugin.json`), with language-neutral **JSON Schema contracts** and zero-dependency **Python 3** CLI scripts.
+dev-orchestrator helps you decide what to build and what to commit in **Claude Code** and **Codex**. The agent checks the repository first, recommends an approach and shows the evidence behind each decision. Routine implementation choices follow the project's conventions.
 
-Houses **three composable meta-systems** built from reusable atomic skills:
-1. **`build-feature`** — End-to-end solo-developer feature loop: `Scope/AC/Slices → Per-Slice TDD + Atomicity/Complexity Guardrails → Default-FAIL AC Evaluation → review-changes → Risk-Triggered Release & Guardrail Promotion`.
-2. **`review-changes`** — Review working-tree changes, staged or unstaged files, branch diffs, and GitHub pull requests.
-3. **`fix-bug`** — Root-cause debug loop: `Mandatory Failing Repro Lock (repro_gate.py) → Tight Blast-Radius Fix (slice_guard.py) → Regression Proof (verify_gate.py) → review-changes → 1-Screen Audit Brief`.
+- **`build-feature`** turns a goal into testable behavior and small, separately reviewed changes.
+- **`review-changes`** checks local edits, branches or GitHub pull requests. Missing reviews and skipped checks stay visible even when there are zero blockers.
+- **`fix-bug`** reproduces the failure, narrows the fix and shows what prevents a regression.
 
 ## How It Works
 
@@ -16,7 +15,25 @@ Houses **three composable meta-systems** built from reusable atomic skills:
 
 [View the GIF](./assets/dev-orchestrator-flow.gif)
 
+## What you decide
+
+| When | What you see | What happens next |
+|---|---|---|
+| Gate #1 · Spec approval | Proposed behavior, limits, checks and files in each slice | Approving the feature plan lets work begin. |
+| Review incomplete | The missing evidence and its impact | The agent collects the missing results and reruns review. No approval is requested. |
+| Gate #2 · Commit approval | What changed, what passed, remaining risks and the proposed commit message | After explicit approval, the agent checks the staged changes against the reviewed version before committing. |
+
+**Both approval briefs appear as inline Markdown in chat.** The agent groups related checks, highlights limits and asks for one decision. For example, a checkout test might show **4 simultaneous requests → 4 successes → 1 charge record**, with a warning that restarting the service clears the retry history. The workflow saves the spec, state and evidence it needs to verify the change. It creates no separate brief file by default.
+
+For an offline copy, ask “Export the spec brief as HTML” or “Give me HTML for both gates.” The agent exports only the requested briefs. A request for a visual comparison uses a Markdown table in chat.
+
+Each export needs an unused filename, including the optional Markdown or JSON copy from `audit_brief.py --out`. If `spec-brief.html` already exists, use `spec-brief-2.html` to keep both snapshots. If two exports choose the same name, only the first succeeds. Save briefs inside `.harness/` or outside the repository. File exports require hard links and directory-relative file operations with symlink protection. If those are unavailable, use the inline Markdown brief.
+
+The workflow passes `--format markdown` to [spec_gate.py](skills/spec-to-ac/SKILL.md) for plan validation and [audit_brief.py](skills/build-feature/SKILL.md) for commit approval. Direct `spec_gate.py` calls retain the JSON default for automation. To export HTML from the CLI, add `--brief-out "$DIR/spec-brief.html"` at spec validation or `--brief-out "$DIR/commit-brief-$SLICE.html"` at the initial commit review. Omit it on the final `--check-index` run. Exports can contain local paths, commands and evidence. Keep them in the workflow’s ignored `.harness/` directory. Approval still happens in the agent session.
+
 ## Architecture
+
+The skills use the `SKILL.md` standard, JSON Schema contracts and Python 3 scripts with no third-party dependencies.
 
 ```text
 .claude-plugin/plugin.json                     Claude Code plugin manifest
@@ -127,7 +144,7 @@ python3 "$PLUGIN_ROOT/scripts/workflow.py" retry --feature checkout --slice SLIC
 ### Review and commit
 
 1. After edits, rerun the guard, verification and working-tree review with `--slice-guard-report`. Run `preflight.py --new-run` for a private directory. Write the response array to its `findings_path` and pass the matching `manifest_path` to synthesis. Supply one valid response per recommended skill. Missing, duplicate, unexpected, invalid or ungrounded results leave the review incomplete.
-2. Run `audit_brief.py` with the guard, verification and review reports. After explicit commit approval, stage just the reviewed files. Repeat the same brief with `--check-index`. This requires a nonempty index change matching the reviewed paths and contents. Partial staging, extra staged files and special index flags on reviewed files block the commit. The brief never stages or commits anything.
+2. Run `audit_brief.py` with the guard, verification and review reports. After explicit commit approval, stage just the reviewed files. Repeat the check with `--check-index` and omit `--brief-out`. This requires a nonempty index change matching the reviewed paths and contents. Partial staging, extra staged files and special index flags on reviewed files block the commit. The brief never stages or commits anything.
 3. After committing, pass the full current HEAD to `release_gate.py --state STATE --mark-committed ID --commit-sha "$(git rev-parse HEAD)"`. Each slice must advance Git history. A repeat of the latest successful handoff is safe. The release gate examines changes from baseline to HEAD, including deleted paths. An optional `--diff-file` adds to this risk scan.
 4. After release checks pass, import local outcomes once per workflow, slice, commit and event type. A repeated import skips events already recorded. See [compound-learning](skills/compound-learning/SKILL.md) for finding decisions and guardrail proposals.
 
@@ -153,7 +170,7 @@ python3 "$RETRO" --action stats --kind bug --format markdown
 | `spec_gate.py` | `0` / `2` | Valid `spec.json`, non-vague ACs, 100% AC-to-slice coverage, clean git baseline, revision-specific approval checks, exports `pr-context` for `review-changes` |
 | `slice_guard.py` | `0` / `2` / `4` | Hard-blocks file-boundary leaks (`allowed_paths`), diff-size cap, and test anti-gaming (`.skip`/deleted assertions); soft-warns function length/nesting/complexity (`--strict-complexity` to hard-block); hard-stops with exit `4` after 3 combined failures |
 | `verify_gate.py` | `0` / `2` / `4` | Default-FAIL AC verification (`command` exit code + stdout regex, run-bound `runtime_evidence`, explicit `--manual-confirmed`) |
-| `audit_brief.py` | `0` / `2` | Renders 1-screen Human Gate #2 audit brief (Gate Strip, Behavioral Proof, top-3 Attention Map); rejects stale, failing or incomplete reports and enforces `--notes` (`assumptions`, `mental_model`, `key_invariant`) on `standard` tier |
+| `audit_brief.py` | `0` / `2` | Shows Gate #2 evidence and review risks in Markdown. Rejects stale, failing or incomplete reports and requires `--notes` (`assumptions`, `mental_model`, `key_invariant`) on `standard` tier |
 | `preflight.py` | `0` / `2` / `3` | Repo checks, lockfile/generated-code auto-ignore, `--paths`, `--pr`, signal-aware routing, per-skill slices, hard `--max-lines` budget guard (exit `3`) |
 | `synthesize.py` | `0` / `2` / `4` | Incomplete reviews exit `4`, complete reviews with blockers exit `2`. Schema check, diff-hunk citation grounding, deduplication of overlapping citations with matching titles and actions, `self` vs. `teammate` confidence/nit gating |
 | `release_gate.py` | `0` / `2` | Verifies all slices committed, advances `state.json`, requires `--rollback-plan` only when high-risk surfaces (migrations, API/schema, auth/billing, env/infra) were touched |
@@ -168,8 +185,8 @@ python3 "$RETRO" --action stats --kind bug --format markdown
 python3 -m unittest discover -s tests -v
 
 # Live review of a two-slice feature and a reproduced bug
-python3 evals/run_lifecycle.py --agent claude --model sonnet --out .harness/claude.json
-python3 evals/run_lifecycle.py --agent codex --out .harness/codex.json
+python3 evals/run_lifecycle.py --agent claude --model sonnet
+python3 evals/run_lifecycle.py --agent codex
 
 # Separate behavioral probes of agent tool use
 python3 evals/run_evals.py --agent claude --scenario all --model sonnet
@@ -179,6 +196,8 @@ python3 evals/run_evals.py --agent codex --scenario all
 python3 evals/run_evals.py --agent claude --scenario review_grounding --review-skill pr-review --model sonnet
 python3 evals/run_evals.py --agent codex --scenario exit3_stop --review-skill pr-review
 ```
+
+The lifecycle runner uses disposable repositories, scripted approvals and real CLI reviewers. It checks the inline spec brief, two feature commit briefs and a bug fix brief, including a measured concurrency check. Use `--out PATH` with an unused filename to keep the JSON results. Only `--brief-dir NEW_DIRECTORY` requests HTML exports. The JSON report may share that directory with the HTML briefs if it has a distinct filename.
 
 ### Live review commands
 

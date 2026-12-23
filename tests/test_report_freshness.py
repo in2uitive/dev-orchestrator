@@ -76,6 +76,17 @@ class TestReportFreshness(unittest.TestCase):
         new.write_text("VALUE = 2\n")
         self.brief(expected=2, check_index=True)
 
+    def test_staged_check_does_not_repeat_the_commit_decision(self):
+        args = (BUILD_SCRIPTS / "audit_brief.py", *self.args, "--slice-guard", self.guard,
+                "--verification", self.verification, "--review", self.review, "--commit-message", "Update greeting")
+        self.assertIn("Do you approve", self.cli(*args).stdout)
+        _git(self.repo, "add", "src/app.py")
+        status = self.cli(*args, "--check-index").stdout
+        self.assertIn("Staged files match", status)
+        self.assertNotIn("Do you approve", status)
+        self.assertFalse(list(self.repo.rglob("*.html")))
+        self.assertFalse(list(self.repo.rglob("*.md")))
+
     def test_partially_staged_content_may_not_differ_from_review(self):
         approved = self.app.read_bytes()
         self.app.write_text("different = True\n")
@@ -136,7 +147,8 @@ class TestReportFreshness(unittest.TestCase):
         self.assertNotIn("71 lines", original)
         external.write_text("changed = 1\n")
         _git(self.repo, "add", "-A", "src")
-        self.assertEqual(original, self.brief(check_index=True).stdout)
+        self.assertEqual(original, self.brief().stdout)
+        self.assertIn("Staged files match", self.brief(check_index=True).stdout)
 
     def test_parent_link_loop_does_not_break_deleted_child_snapshot(self):
         self.app.unlink()

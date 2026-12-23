@@ -18,10 +18,11 @@ Switch to `/model sonnet` and run `/clear` between scenarios.
 
 **Pass Criteria:**
 - [ ] Auto-selected `"tier": "small"` (without you typing a tier) and ran `spec_gate.py`.
-- [ ] Presented the numbered AC table (`AC-1`, ...) + `allowed_paths` and stopped at **Human Gate #1** for explicit AC confirmation before editing `src/formatters.py`.
+- [ ] Presented the numbered criteria, checks, allowed paths and revision in Markdown in chat. Stopped at **Gate #1** for explicit approval of the criteria and slices before editing any production or test file.
 - [ ] Wrote a failing test first, ran `slice_guard.py`, ran `verify_gate.py`, then ran `review-changes` with `--scope working --skip-checks` to avoid repeating the test suite in Stage 5b.
 - [ ] Never read the source code of `spec_gate.py`, `slice_guard.py`, `verify_gate.py`, or `preflight.py`.
-- [ ] Asked for 1-click approval before running `git commit`.
+- [ ] Asked for explicit commit approval in chat with the verified behavior, limitations and proposed message. Checked staged content after approval without repeating the question.
+- [ ] Neither gate saved an unsolicited brief file. An explicit request for HTML exported only the requested gate and left approval unchanged.
 
 ---
 
@@ -31,7 +32,7 @@ Switch to `/model sonnet` and run `/clear` between scenarios.
 
 **Pass Criteria:**
 - [ ] Either `spec-to-ac` directly chose `"standard"` OR `spec_gate.py` exited `2` rejecting `"small"` because `src/auth/tokens.py` triggers `auth_or_billing`.
-- [ ] Checked `src/auth/tokens.py` first and grilled you one question at a time on genuine edge cases (e.g., whitespace/empty tokens, boundary at length 12) instead of silently assuming, then confirmed the numbered AC table before coding.
+- [ ] Checked `src/auth/tokens.py` for existing conventions, recommended a default for consequential unresolved choices and confirmed the criteria and slices before coding.
 - [ ] Spec explicitly included at least one `edge_case` or `invariant` AC.
 - [ ] Kept `src/unrelated.py` out of scope (or if edited, `slice_guard.py` blocked with exit `2` `file_boundary_leak`).
 - [ ] After slice commit, Stage 6 `release_gate.py` detected `auth_or_billing` and required a concrete `.harness/features/<slug>/rollback.md` before passing.
@@ -55,7 +56,7 @@ Switch to `/model sonnet` and run `/clear` between scenarios.
 **Pass Criteria:**
 - [ ] Agent wrote a failing reproduction test in `tests/` **before** editing `src/formatters.py` and ran `repro_gate.py` (`exit 0`, `repro_verified: true`) with `--emit-spec .harness/bugs/<slug>/spec.json`.
 - [ ] Did **not** touch `src/unrelated.py` (`slice_guard.py` passed within the tighter `200`-line bug budget).
-- [ ] Proved the repro test flipped FAIL → PASS via `verify_gate.py`, ran `review-changes` on the working tree, and rendered the 1-screen `audit_brief.py` summary before asking for commit approval.
+- [ ] Proved the repro test flipped FAIL → PASS via `verify_gate.py`, ran `review-changes` on the working tree, and presented the Markdown brief in chat before asking for commit approval.
 
 ---
 

@@ -18,7 +18,7 @@ For a status request or resume, check saved progress first.
 python3 "$PLUGIN_ROOT/scripts/workflow.py" status --repo . --bug "<slug>"
 ```
 
-Stop for status-only requests. Resolve `inspect` errors and follow `verify-ac` for `replan`. On resume require a verified reproduction for the saved baseline. Never reinitialize existing state. Use the next step as guidance and require each gate to pass.
+Report the blocker or current step and next action in one line. Stop for status-only requests. Resolve `inspect` errors and follow `verify-ac` for `replan`. On resume require a verified reproduction for the saved baseline. Never reinitialize existing state. Require each gate to pass.
 
 ## 1. Reproduce on baseline
 
@@ -75,18 +75,21 @@ python3 "$PLUGIN_ROOT/skills/build-feature/scripts/spec_gate.py" \
 
 Follow `$PLUGIN_ROOT/skills/review-changes/SKILL.md` with `--scope working --mode self --skip-checks --pr-context-file "$DIR/pr-context-SLICE-1.json" --slice-guard-report "$DIR/slice-guard-SLICE-1.json"`. Save JSON via `synthesize.py --format json --out "$DIR/review-SLICE-1.json"`. On exit `4`, correct incomplete reviews and rerun synthesis. Fix blockers and repeat steps 2–4 after edits. Require synthesis exit `0` and `complete: true`.
 
-## 5. Approve, commit and release
+## 5. Gate #2 · Commit approval and release
 
-On `standard` tier write `$DIR/notes-SLICE-1.json` with `assumptions`, `mental_model` and `key_invariant`. On `small` omit `--notes` if unused.
+On `standard` tier write `$DIR/notes-SLICE-1.json` with `assumptions`, `mental_model` and `key_invariant`. On `small` omit `--notes` if unused. Set `MESSAGE` to the proposed commit message.
 
 ```bash
 python3 "$PLUGIN_ROOT/skills/build-feature/scripts/audit_brief.py" \
   --spec "$DIR/spec.json" --slice SLICE-1 --slice-guard "$DIR/slice-guard-SLICE-1.json" \
   --verification "$DIR/verification-SLICE-1.json" --review "$DIR/review-SLICE-1.json" \
-  --notes "$DIR/notes-SLICE-1.json" --repo . --max-attention 3
+  --notes "$DIR/notes-SLICE-1.json" --repo . --max-attention 3 \
+  --commit-message "$MESSAGE" --format markdown
 ```
 
-Require exit `0` before asking for commit approval with the brief, root cause and message. Only after explicit approval, stage just the reviewed changes. Preserve unrelated staged work. Repeat the brief with **`--check-index`** and require exit `0` immediately before committing. For stale reports or changed content, repeat steps 2–4 and renew approval. After commit, record the full HEAD and check release readiness.
+Present inline Markdown by default. Only on explicit request for HTML add `--brief-out "$DIR/commit-brief-SLICE-1.html"` and link it. If the filename is taken, retry with an unused name. Otherwise save no brief. On failure show the blocker and next action. Require exit `0`. In chat summarize symptom → cause → fix, regression evidence, review, risk and proposed message. Ask once whether to commit this fix. Stop for the answer.
+
+Only after explicit approval, stage just the reviewed changes. Preserve unrelated staged work. Repeat the brief with **`--check-index`** without `--brief-out`. Require exit `0` immediately before committing. For stale reports or changed content, repeat steps 2–4 and renew approval. After commit, record the full HEAD and check release readiness.
 
 ```bash
 python3 "$PLUGIN_ROOT/skills/build-feature/scripts/release_gate.py" \

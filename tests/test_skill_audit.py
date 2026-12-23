@@ -48,6 +48,19 @@ def _load_parser_flags(script_path: Path) -> set[str]:
 
 
 class TestSkillStaticAudit(unittest.TestCase):
+    def test_approval_examples_default_to_inline_markdown(self) -> None:
+        for skill, script in (("spec-to-ac", "spec_gate.py"), ("build-feature", "audit_brief.py"),
+                              ("fix-bug", "audit_brief.py")):
+            with self.subTest(skill=skill):
+                text = (SKILLS_DIR / skill / "SKILL.md").read_text(encoding="utf-8")
+                commands = [block for block in BASH_BLOCK_RE.findall(text)
+                            if script in block and "--record-approval" not in block]
+                self.assertTrue(commands)
+                for command in commands:
+                    self.assertIn("--format markdown", command)
+                    self.assertFalse({"--brief-out", "--out"} & set(FLAG_RE.findall(command)))
+                self.assertIn("--brief-out", text)  # Keep the opt-in export discoverable.
+
     def test_all_skills_have_valid_frontmatter_and_lean_token_budget(self) -> None:
         skill_files = sorted(SKILLS_DIR.glob("*/SKILL.md"))
         self.assertGreaterEqual(len(skill_files), 12)

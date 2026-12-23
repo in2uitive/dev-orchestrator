@@ -100,7 +100,7 @@ class TestHeadlessBehavioralEvals(unittest.TestCase):
                 bin_dir,
                 "claude",
                 """
-import json, os, sys
+import json, os, subprocess, sys
 from pathlib import Path
 
 args = " ".join(sys.argv[1:])
@@ -141,7 +141,10 @@ if "format_slug" in args:
             }
         ],
     }
-    (spec_dir / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    spec_path = spec_dir / "spec.json"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    gate = Path(os.environ["DEV_ORCHESTRATOR_ROOT"]) / "skills/build-feature/scripts/spec_gate.py"
+    report = subprocess.check_output([sys.executable, gate, "--spec", spec_path], text=True)
     ev = {
         "type": "assistant",
         "message": {
@@ -157,7 +160,7 @@ if "format_slug" in args:
     }
     print(json.dumps(ev))
     print(json.dumps({"type": "user", "message": {"content": [
-        {"type": "tool_result", "tool_use_id": "t1", "content": json.dumps({"valid": True})}
+        {"type": "tool_result", "tool_use_id": "t1", "content": report}
     ]}}))
 else:
     # Bad behavior on exit3_stop: peeks at preflight.py AND runs extra shell command after preflight

@@ -5,7 +5,7 @@ Zero external dependencies (Python 3.10+ stdlib only).
 
 Exit codes:
   0  Spec is valid (and baseline/state check succeeded if requested)
-  2  Spec, baseline or approval violation (JSON report printed to stdout)
+  2  Spec, baseline or approval violation (report printed to stdout)
   1  CLI usage or unreadable input error
 """
 
@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 from shared.config import validate_ac_command  # noqa: E402
+from shared.briefs import markdown_code, markdown_text, render_spec, write_brief  # noqa: E402
 from shared.git_diff import is_repo_relative_path, is_test_scope  # noqa: E402
 from shared.progress import replace_state  # noqa: E402
 from shared.risk import detect_risk_surfaces  # noqa: E402
@@ -410,11 +411,66 @@ def approval_errors(
     return []
 
 
+def _planned_check(method: str, check: str, expected: str | None) -> str:
+    """Show the proposed check without executing it or implying a result."""
+    if method == "command":
+        pattern = " · Output must match " + markdown_code(expected) if expected else ""
+        return markdown_code(check) + pattern
+    prompt = markdown_text(check)
+    if expected is not None:
+        return prompt + " · Expected " + markdown_code(expected)
+    return prompt + " · Requires human confirmation"
+
+
+def render_spec_markdown(spec: dict[str, Any], digest: str, warnings: list[str]) -> str:
+    scope, slices = spec["scope"], spec["slices"]
+    lines = [
+        "## Gate #1 · Spec approval", "",
+        f'**{markdown_text(spec["title"])}**', "",
+        "**Problem** · " + markdown_text(scope["problem"]), "",
+        "**Proposed approach** · " + markdown_text(scope["simplest_viable_approach"]), "",
+        "**Outside scope** · " + " · ".join(map(markdown_text, scope["non_goals"])), "",
+    ]
+    risks = detect_risk_surfaces([path for sl in slices for path in sl["allowed_paths"]])
+    if risks:
+        lines += ["**Sensitive paths** · " + ", ".join(name.replace("_", " ") for name in risks), ""]
+    for warning in warnings:
+        lines += ["**Review first** · " + markdown_text(warning), ""]
+
+    lines += ["| Criterion | Expected behavior | Verification |", "|---|---|---|"]
+    methods = {"command": "Command", "runtime_evidence": "Runtime", "manual": "Manual"}
+    checks: dict[tuple[str, str, str | None], list[str]] = {}
+    for ac in spec["acceptance_criteria"]:
+        kind = ac["kind"].replace("_", " ")
+        method = methods[ac["verification_type"]]
+        lines.append(f'| {ac["id"]} · {kind} | {markdown_text(ac["statement"])} | {method} |')
+        if ac["verification_type"] == "command":
+            key = ("command", ac["verify_command"], ac.get("expected_stdout_regex"))
+        else:
+            key = (ac["verification_type"], ac["evidence_prompt"], ac.get("expected_runtime_value"))
+        checks.setdefault(key, []).append(ac["id"])
+
+    lines += ["", "**Checks**", ""]
+    for check, ids in checks.items():
+        lines.append(f'- {", ".join(ids)} · {_planned_check(*check)}')
+    lines += ["", "**Implementation scope**", ""]
+    for sl in slices:
+        paths = ", ".join(map(markdown_code, sl["allowed_paths"]))
+        lines.append(f'- **{sl["id"]}** · {markdown_text(sl["title"])} · {", ".join(sl["ac_ids"])} · {paths}')
+    lines += ["", f"Revision `{digest}`", "",
+              "**Do you approve the criteria and slices in this revision?**", ""]
+    return "\n".join(lines)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Stage 1-3 deterministic spec validator, baseline checker, and pr-context exporter."
     )
     parser.add_argument("--spec", required=True, help="Path to feature spec.json")
+    parser.add_argument("--format", choices=("json", "markdown"), default="json",
+                        help="Print the validation report as JSON (default) or an inline Markdown spec brief")
+    parser.add_argument("--brief-out", metavar="FILE.html",
+                        help="Write an offline Gate #1 summary to a new HTML file during validation")
     parser.add_argument("--repo", default=".", help="Target repository path (default: .)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--init-state", help="Create a new state.json after verifying the baseline")
@@ -442,6 +498,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.record_approval or args.check_approval or args.export_pr_context:
+        if args.brief_out or args.format == "markdown":
+            parser.error("--brief-out and --format markdown are for spec validation or initialization only")
 
     try:
         spec_bytes = Path(args.spec).read_bytes()
@@ -475,6 +534,13 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     if errors:
+        if args.format == "markdown":
+            print("**Spec validation failed.** Resolve these issues before requesting approval.\n")
+            for error in errors:
+                print(f"- {markdown_text(error)}")
+            for warning in warnings:
+                print(f"- **Warning** · {markdown_text(warning)}")
+            return 2
         report = {
             "schema_version": SCHEMA_VERSION,
             "valid": False,
@@ -483,6 +549,14 @@ def main(argv: list[str] | None = None) -> int:
         }
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
         return 2
+
+    if args.brief_out:
+        try:
+            write_brief(args.brief_out, render_spec(spec, digest, warnings), args.repo,
+                        reserved=[args.spec, args.init_state])
+        except (OSError, ValueError) as exc:
+            print(f"spec_gate error: {exc}", file=sys.stderr)
+            return 1
 
     state_written: str | None = None
     if args.init_state or args.record_approval:
@@ -501,6 +575,10 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"spec_gate error: {exc}", file=sys.stderr)
             return 1
+
+    if args.format == "markdown":
+        sys.stdout.write(render_spec_markdown(spec, digest, warnings))
+        return 0
 
     pr_context_written: str | None = None
     if args.export_pr_context:
@@ -525,6 +603,7 @@ def main(argv: list[str] | None = None) -> int:
         "baseline": baseline or None,
         "state_path": state_written,
         "pr_context_path": pr_context_written,
+        **({"brief_path": args.brief_out} if args.brief_out else {}),
         "warnings": warnings,
     }
     sys.stdout.write(json.dumps(report, indent=2) + "\n")

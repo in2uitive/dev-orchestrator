@@ -16,6 +16,10 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from shared.briefs import (  # noqa: E402
+    literal_text, markdown_code, markdown_text, observed_counts, render_commit, write_brief,
+)
+from shared.config import validate_ac_command  # noqa: E402
 from shared.git_diff import is_source_file, regular_worktree_file  # noqa: E402
 from shared.risk import detect_risk_surfaces  # noqa: E402
 from shared.snapshot import check_index, slice_snapshot  # noqa: E402
@@ -23,11 +27,6 @@ from shared.snapshot import check_index, slice_snapshot  # noqa: E402
 SCHEMA_VERSION = "1.0"
 SEVERITY_RANK = {"blocking": 3, "suggestion": 2, "nit": 1}
 REQUIRED_NOTE_FIELDS = ("assumptions", "mental_model", "key_invariant")
-
-
-def _clean_cell(text: Any, limit: int = 110) -> str:
-    single = " ".join(str(text or "").split()).replace("|", "\\|")
-    return single if len(single) <= limit else single[: limit - 1].rstrip() + "…"
 
 
 def _format_loc(file_path: str, line_range: Any) -> str:
@@ -62,7 +61,7 @@ def _normalize_note(val: Any) -> str | None:
     if isinstance(val, str) and val.strip():
         return val.strip()
     if isinstance(val, list) and val and all(isinstance(x, str) and x.strip() for x in val):
-        return "; ".join(x.strip() for x in val)
+        return " · ".join(x.strip() for x in val)
     return None
 
 
@@ -164,18 +163,93 @@ def _build_attention_map(
     return items[:cap]
 
 
-def _build_proof_rows(spec: dict[str, Any], verification: dict[str, Any]) -> list[dict[str, Any]]:
-    ac_kinds = {ac["id"]: ac.get("kind", "") for ac in spec.get("acceptance_criteria", []) if "id" in ac}
-    return [
-        {
-            "ac_id": r.get("ac_id", ""),
-            "kind": ac_kinds.get(r.get("ac_id", ""), ""),
-            "status": r.get("status", "FAIL"),
-            "verification_type": r.get("verification_type", ""),
-            "detail": r.get("detail") or r.get("proof") or "",
+def _build_proof_rows(
+    spec: dict[str, Any], verification: dict[str, Any], ac_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Pair each promise with the matching result. Do not infer observations from logs."""
+    criteria = {ac["id"]: ac for ac in spec["acceptance_criteria"]}
+    results = verification.get("results")
+    if not isinstance(results, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("ac_id"), str) for row in results
+    ):
+        raise ValueError("Missing verification results. Rerun verification.")
+    by_id = {row["ac_id"]: row for row in results}
+    if not ac_ids or len(by_id) != len(results) or len(ac_ids) != len(results) or set(ac_ids) != set(by_id):
+        raise ValueError("Verification must cover each slice criterion exactly once.")
+    rows = []
+    for aid in ac_ids:
+        ac, result = criteria.get(aid), by_id[aid]
+        if (not ac or result.get("status") != "PASS" or result.get("statement") != ac["statement"]
+                or result.get("verification_type") != ac["verification_type"]
+                or not isinstance(result.get("proof"), str) or not result["proof"].strip()):
+            raise ValueError(f"Verification does not confirm the current {aid}. Rerun verification.")
+        row = {
+            "ac_id": aid, "kind": ac["kind"], "statement": ac["statement"],
+            "status": result["status"], "verification_type": ac["verification_type"],
+            "detail": result["proof"],
         }
-        for r in verification.get("results", [])
-    ]
+        if ac["verification_type"] == "command":
+            validate_ac_command(ac)
+            command = ac["verify_command"].strip()
+            if (type(result.get("exit_code")) is not int or result["exit_code"] != 0
+                    or result.get("command") != command):
+                raise ValueError(f"Inconsistent command result for {aid}. Rerun verification.")
+            row["command"] = command
+            if ac["verify_command"] != command:
+                row["proposed_command"] = ac["verify_command"]
+            row["detail"] = "Exit 0"
+            if pattern := ac.get("expected_stdout_regex"):
+                row["expected_stdout_regex"] = pattern
+                row["detail"] += " and output matched"
+        elif "expected_runtime_value" in ac:
+            if result.get("observed_value") != ac["expected_runtime_value"]:
+                raise ValueError(f"Missing or mismatched observation for {aid}. Rerun verification.")
+            row["observed_value"] = result["observed_value"]
+            row["detail"] = "Observed value matched the spec."
+        rows.append(row)
+    return rows
+
+
+def _review_context(review: dict[str, Any]) -> tuple[str, list[str]]:
+    """Keep skipped checks and exclusions distinct from successful checks, including legacy reports."""
+    if (review.get("author_mode", "self") != "self" or review.get("suppressed")
+            or review.get("counts", {}).get("suppressed", 0) != 0):
+        raise ValueError("Commit approval requires an unfiltered review. Rerun with --mode self.")
+    checks = review.get("deterministic_checks", {})
+    if not isinstance(checks, dict) or not isinstance(checks.get("checks", []), list):
+        raise ValueError("Invalid check summary. Rerun the review.")
+    results = checks.get("checks", [])
+    if checks.get("all_passed") is False or any(
+        not isinstance(c, dict) or c.get("passed") is not True for c in results
+    ):
+        raise ValueError("Project checks failed. Fix them and rerun the review.")
+    status = "No project checks reported during review."
+    if checks.get("skipped"):
+        status = "Project checks skipped during review."
+    elif results and checks.get("all_passed") is True:
+        status = f"Project checks passed during review ({len(results)})."
+    if "coverage" not in review:
+        return status, []
+    coverage = review["coverage"]
+    if not isinstance(coverage, list) or not coverage:
+        raise ValueError("Missing review coverage. Check the scope and rerun the review.")
+    seen, excluded = set(), []
+    for row in coverage:
+        if not isinstance(row, dict) or row.get("status") not in ("pass", "issues_found", "not_applicable"):
+            raise ValueError("Review coverage incomplete. Rerun synthesis.")
+        name = row.get("skill_name")
+        if not isinstance(name, str) or not name or name in seen:
+            raise ValueError("Invalid or duplicate review coverage. Rerun synthesis.")
+        seen.add(name)
+        if row["status"] == "not_applicable":
+            if not isinstance(row.get("summary"), str) or not row["summary"].strip():
+                raise ValueError("Missing reason for an excluded review. Rerun synthesis.")
+            excluded.append(f'{name} — {row["summary"]}')
+    run = review.get("skills_run")
+    if "skills_run" in review and (not isinstance(run, list) or not all(isinstance(s, str) for s in run)
+                                   or sorted(seen) != sorted(run)):
+        raise ValueError("Review coverage does not match the requested reviews. Rerun synthesis.")
+    return status, excluded
 
 
 def _check_matching_report(name: str, report: dict[str, Any], slug: str, slice_id: str) -> None:
@@ -199,11 +273,13 @@ def build_audit_brief(
     _check_matching_report("verification", verification, slug, slice_id)
     changed_files = list(slice_guard.get("changed_files", []))
     risk_surfaces = detect_risk_surfaces(changed_files)
-    proof_rows = _build_proof_rows(spec, verification)
+    proof_rows = _build_proof_rows(spec, verification, sl["ac_ids"])
+    review_checks, exclusions = _review_context(review or {})
     counts, limits = (review or {}).get("counts", {}), slice_guard.get("limits", {})
     return {
         "schema_version": SCHEMA_VERSION, "slug": slug, "tier": str(spec.get("tier") or "standard"),
         "slice_id": slice_id, "slice_title": sl.get("title", ""),
+        "spec_title": spec["title"], "problem": spec["scope"]["problem"],
         "gates": {
             "guard_passed": bool(slice_guard.get("passed", False)),
             "diff_lines": int(slice_guard.get("total_diff_lines", 0)),
@@ -219,6 +295,10 @@ def build_audit_brief(
             "risk_surfaces": sorted(risk_surfaces),
         },
         "behavioral_proof": proof_rows,
+        "changed_files": changed_files,
+        "non_goals": spec["scope"]["non_goals"],
+        "review_exclusions": exclusions,
+        "review_checks": review_checks,
         "attention_map": _build_attention_map(
             changed_files, list(slice_guard.get("soft_warnings", [])), list((review or {}).get("findings", [])),
             risk_surfaces, repo=repo, max_attention=max_attention,
@@ -228,45 +308,69 @@ def build_audit_brief(
 
 
 def _render_gate_strip(g: dict[str, Any]) -> str:
-    warn = f", {g['soft_warnings']} warn" if g["soft_warnings"] else ""
-    rc = g["review_counts"]
-    rev = f"{rc['blocking']} blocking, {rc['suggestion']} suggestion, {rc['nit']} nit" if g["review_provided"] else "N/A"
-    risk = ", ".join(g["risk_surfaces"]) if g["risk_surfaces"] else "none"
-    return (
-        f"**Gates:** Guard {'PASS' if g['guard_passed'] else 'FAIL'} "
-        f"({g['diff_lines']}/{g['max_diff_lines']} lines, {g['files_changed']}/{g['max_files']} files{warn}) | "
-        f"AC {g['ac_passed']}/{g['ac_total']} {'PASS' if g['ac_all_passed'] else 'FAIL'} | "
-        f"Review {rev} | Risk: {risk}"
-    )
+    counts = g["review_counts"]
+    facts = [
+        f"{g['ac_passed']}/{g['ac_total']} criteria passed",
+        f"{counts['blocking']} blockers",
+        f"{g['files_changed']} file" + ("s" if g['files_changed'] != 1 else ""),
+        f"{g['diff_lines']} diff lines",
+    ]
+    for number, label in ((counts["suggestion"], "suggestion"), (counts["nit"], "nit"),
+                          (g["soft_warnings"], "complexity warning")):
+        if number:
+            facts.append(f"{number} {label}" + ("s" if number != 1 else ""))
+    return "**Checks** · " + " · ".join(facts)
 
 
 def render_markdown(brief: dict[str, Any]) -> str:
+    """Summarize the evidence already validated for this one slice."""
+    notes = brief.get("notes") or {}
+    title = brief["slice_title"] if notes.get("mental_model") else brief["spec_title"]
+    gates = brief["gates"]
     lines = [
-        f"# Audit Brief: `{brief['slug']}` / `{brief['slice_id']}` ({brief['tier']})",
-        f"**Slice:** {brief['slice_title']}",
-        _render_gate_strip(brief["gates"]),
-        "",
-        "## Behavioral Proof",
-        "| AC | Kind | Status | Type | Proof |",
-        "|---|---|---|---|---|",
+        "## Gate #2 · Commit approval", "",
+        f"**{markdown_text(title)}** · {markdown_code(brief['slice_id'])}", "",
+        markdown_text(notes.get("mental_model") or brief["problem"]), "",
+        "| ID | Agreed behavior | Evidence |", "|---|---|---|",
     ]
-    lines.extend(
-        f"| `{r['ac_id']}` | `{r['kind']}` | **{r['status']}** | `{r['verification_type']}` | {_clean_cell(r['detail'])} |"
-        for r in brief["behavioral_proof"]
-    )
-    lines.extend(["", "## Attention Map"])
-    attn = brief["attention_map"]
-    lines.extend(
-        [f"{i}. `{it['location']}` (`{it['priority']}`) — {_clean_cell(it['detail'], 140)}" for i, it in enumerate(attn, 1)]
-        or ["- No hotspots flagged."]
-    )
-    if brief.get("notes"):
-        notes = brief["notes"]
-        lines.extend(["", "## Mental-Model Notes"])
-        for label, key in (("Mental Model", "mental_model"), ("Key Invariant", "key_invariant"), ("Assumptions", "assumptions")):
-            if notes.get(key):
-                lines.append(f"- **{label}:** {_clean_cell(notes[key], 220)}")
+    commands: dict[tuple[str, str | None], list[str]] = {}
+    for row in brief["behavioral_proof"]:
+        value = row.get("observed_value", row["detail"])
+        if counts := observed_counts(row.get("observed_value", "")):
+            value = "Counts · " + " · ".join(f"{literal_text(label)} {number}" for label, number in counts)
+        elif "observed_value" in row:
+            value = "Value · " + literal_text(value)
+        if row.get("command"):
+            key = (row.get("proposed_command", row["command"]), row.get("expected_stdout_regex"))
+            commands.setdefault(key, []).append(row["ac_id"])
+        method = {"runtime_evidence": "Runtime", "command": "Command", "manual": "Manual"}[row["verification_type"]]
+        lines.append(f"| {markdown_code(row['ac_id'])} | {markdown_text(row['statement'])} | "
+                     f"{method} · {markdown_text(value)} |")
     lines.append("")
+    for (command, pattern), ids in commands.items():
+        requirement = " · Output must match " + markdown_code(pattern) if pattern else ""
+        lines.append(f"- {', '.join(ids)} · {markdown_code(command)}{requirement}")
+    if commands:
+        lines.append("")
+    lines += [_render_gate_strip(gates), "", brief["review_checks"], ""]
+    if notes.get("key_invariant"):
+        lines += ["**Invariant** · " + markdown_text(notes["key_invariant"]), ""]
+    if notes.get("assumptions"):
+        lines += ["**Limits** · " + markdown_text(notes["assumptions"]), ""]
+    if brief["non_goals"]:
+        lines += ["**Outside scope** · " + " · ".join(map(markdown_text, brief["non_goals"])), ""]
+    if gates["risk_surfaces"]:
+        lines += ["**Sensitive paths** · " + ", ".join(k.replace("_", " ") for k in gates["risk_surfaces"]), ""]
+    for reason in brief["review_exclusions"]:
+        lines += ["**Review did not apply** · " + markdown_text(reason), ""]
+    if brief["attention_map"]:
+        lines += ["**Where to look**", ""]
+        for item in brief["attention_map"]:
+            lines.append(f"- {markdown_code(item['location'])} · {markdown_text(item['detail'])}")
+        lines.append("")
+    if brief.get("commit_message"):
+        lines += ["**Proposed commit** · " + markdown_text(brief["commit_message"]), "",
+                  "**Do you approve committing this slice with that message?**", ""]
     return "\n".join(lines)
 
 
@@ -283,7 +387,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo", default=".", help="Target repository path (default: .)")
     parser.add_argument("--max-attention", type=int, default=3, help="Max Attention Map items (default: 3)")
     parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
-    parser.add_argument("--out", help="Optional path to save rendered brief")
+    parser.add_argument("--brief-out", metavar="FILE.html", help="Write a local commit brief to a new HTML file")
+    parser.add_argument("--commit-message", help="Include the proposed commit message without committing")
+    parser.add_argument("--out", type=Path, help="Optional new file for the rendered Markdown or JSON brief")
     return parser
 
 
@@ -295,7 +401,10 @@ def _emit_gate_failure(fmt: str, errors: list[str]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.check_index and args.brief_out:
+        parser.error("--brief-out is for the initial approval brief only")
     try:
         spec, slice_guard, verification = _load_json(args.spec), _load_json(args.slice_guard), _load_json(args.verification)
         review = _load_json(args.review)
@@ -304,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"audit_brief error: {exc}", file=sys.stderr)
         return 1
 
-    if not review or review.get("complete") is not True:
+    if not review or review.get("complete") is not True or review.get("review_errors"):
         _emit_gate_failure(args.format, ["Review incomplete or missing completion status. Re-run synthesis."])
         return 2
 
@@ -323,7 +432,10 @@ def main(argv: list[str] | None = None) -> int:
     if slice_guard.get("passed") is not True or verification.get("all_passed") is not True:
         _emit_gate_failure(args.format, ["Guard and verification must both pass before approval."])
         return 2
-    if not isinstance(review.get("counts"), dict) or review["counts"].get("blocking") != 0:
+    findings = review.get("findings", [])
+    if (not isinstance(review.get("counts"), dict) or review["counts"].get("blocking") != 0
+            or not isinstance(findings, list)
+            or any(not isinstance(f, dict) or f.get("severity") == "blocking" for f in findings)):
         _emit_gate_failure(args.format, ["Review must report zero blockers before approval."])
         return 2
 
@@ -348,14 +460,37 @@ def main(argv: list[str] | None = None) -> int:
             notes=notes, repo=Path(args.repo).resolve(), max_attention=args.max_attention,
         )
     except ValueError as exc:
-        print(f"audit_brief error: {exc}", file=sys.stderr)
-        return 1
+        _emit_gate_failure(args.format, [str(exc)])
+        return 2
 
-    rendered = json.dumps(brief, indent=2) + "\n" if args.format == "json" else render_markdown(brief)
+    if args.commit_message:
+        brief["commit_message"] = args.commit_message
+    if raw_notes and isinstance(raw_notes.get("assumptions"), list) and (notes or {}).get("assumptions"):
+        brief["assumption_items"] = [item.strip() for item in raw_notes["assumptions"]]
+    if args.out and (args.out.exists() or args.out.is_symlink()):
+        print("audit_brief error: Choose an unused filename for --out", file=sys.stderr)
+        return 1
+    inputs = [args.spec, args.slice_guard, args.verification, args.review, args.notes]
+    if args.brief_out:
+        try:
+            write_brief(args.brief_out, render_commit(brief, review), args.repo,
+                        reserved=[*inputs, args.out])
+        except (OSError, ValueError) as exc:
+            print(f"audit_brief error: {exc}", file=sys.stderr)
+            return 1
+
+    if args.format == "json":
+        rendered = json.dumps(brief, indent=2) + "\n"
+    elif args.check_index:
+        rendered = "Staged files match the reviewed changes.\n"
+    else:
+        rendered = render_markdown(brief)
     if args.out:
-        out_path = Path(args.out)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(rendered, encoding="utf-8")
+        try:
+            write_brief(args.out, rendered, args.repo, reserved=[*inputs, args.brief_out], html=False)
+        except (OSError, ValueError) as exc:
+            print(f"audit_brief error: {exc}", file=sys.stderr)
+            return 1
     sys.stdout.write(rendered)
     return 0
 

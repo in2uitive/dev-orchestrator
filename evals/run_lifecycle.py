@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,9 +111,16 @@ class LiveReviewer:
         return final_answer(self.agent, proc.stdout)
 
 
-def run_workflow(workflow, agent, model=None, timeout=180):
+def expected_slices(workflow):
+    count = WORKFLOWS[workflow][2]
+    return ([None] if workflow == "feature" else []) + [f"SLICE-{n + 1}" for n in range(count)]
+
+
+def run_workflow(workflow, agent, model=None, timeout=180, brief_dir=None):
     case_type, method, expected = WORKFLOWS[workflow]
     case = case_type(method)
+    if brief_dir:
+        case.brief_dir = brief_dir / workflow
     reviewer = LiveReviewer(agent, model, timeout)
     case.reviewer = reviewer
     start = time.monotonic()
@@ -120,11 +128,33 @@ def run_workflow(workflow, agent, model=None, timeout=180):
     case.run(result)
     failures = [detail for _, detail in result.failures + result.errors]
     reviews = getattr(case, "reviews", [])
-    passed = (result.wasSuccessful() and not result.skipped
+    briefs = getattr(case, "briefs", [])
+    formats = ["markdown", "html"] if brief_dir else ["markdown"]
+    if result.wasSuccessful() and ([b["slice"] for b in briefs] != expected_slices(workflow)
+                                   or any(b["formats"] != formats for b in briefs)):
+        failures.append("Missing, unexpected or out-of-order approval briefs")
+    passed = (result.wasSuccessful() and not result.skipped and not failures
               and reviewer.calls == len(reviews) == expected)
     return {"workflow": workflow, "agent": agent, "model": model or "default", "passed": passed,
             "seconds": round(time.monotonic() - start, 1), "calls": reviewer.calls,
-            "gates": getattr(case, "gates", []), "reviews": reviews, "failures": failures}
+            "gates": getattr(case, "gates", []), "briefs": briefs, "reviews": reviews, "failures": failures}
+
+
+def conflicts_with_brief(output, brief_dir, workflows):
+    # Reserve snapshot names even on case-insensitive volumes.
+    target = Path(str(output).casefold())
+    root = Path(str(brief_dir.resolve()).casefold())
+    if root.is_relative_to(target):
+        return True
+    for workflow in workflows:
+        directory = root / workflow
+        if target == directory:
+            return True
+        for slice_id in expected_slices(workflow):
+            name = f"commit-brief-{slice_id}.html" if slice_id else "spec-brief.html"
+            if target.is_relative_to(directory / name.casefold()):
+                return True
+    return False
 
 
 def main(argv=None):
@@ -133,17 +163,47 @@ def main(argv=None):
     parser.add_argument("--workflow", choices=("all", *WORKFLOWS), default="all")
     parser.add_argument("--model")
     parser.add_argument("--timeout", type=int, default=180, help="Seconds per live review")
-    parser.add_argument("--out", type=Path, help="Write the JSON report including review responses")
+    parser.add_argument("--out", type=Path, help="Write the JSON report and review responses to a new file")
+    parser.add_argument("--brief-dir", type=Path,
+                        help="Also generate HTML briefs in a new directory, grouped by workflow")
     args = parser.parse_args(argv)
     if args.timeout < 1:
         parser.error("--timeout must be positive")
     workflows = list(WORKFLOWS) if args.workflow == "all" else [args.workflow]
+    if args.out:
+        try:
+            # Normalize before mkdir, but leave any final symlink for exclusive open to reject.
+            args.out = args.out.parent.resolve() / args.out.name
+            if args.brief_dir and conflicts_with_brief(args.out, args.brief_dir, workflows):
+                parser.error("--out must be separate from the planned approval briefs")
+        except (OSError, RuntimeError) as exc:
+            parser.error(f"Cannot resolve --out and --brief-dir ({exc})")
+    if args.brief_dir:
+        try:
+            args.brief_dir.mkdir(parents=True)
+        except OSError as exc:
+            parser.error(f"--brief-dir needs a new directory ({exc})")
+    try:
+        if args.out:
+            args.out.parent.mkdir(exist_ok=True, parents=True)
+        output = args.out.open("x", encoding="utf-8") if args.out else nullcontext()
+    except OSError as exc:
+        parser.error(f"--out needs a new file ({exc})")
+    with output as stream:
+        return run_workflows(args, workflows, stream)
+
+
+def run_workflows(args, workflows, stream):
     results = []
     for workflow in workflows:
         print(f"Running {workflow} with {args.agent}", flush=True)
-        result = run_workflow(workflow, args.agent, args.model, args.timeout)
+        result = run_workflow(workflow, args.agent, args.model, args.timeout, args.brief_dir)
         results.append(result)
         print(f"{'PASS' if result['passed'] else 'FAIL'} {workflow} ({result['seconds']}s)", flush=True)
+        for brief in result["briefs"]:
+            print(brief["markdown"])
+            if brief["file"]:
+                print(f"  HTML · {args.brief_dir / workflow / brief['file']}")
         for review in result["reviews"]:
             report = review["report"]
             print(f"  {review['slice']} {report['counts']}")
@@ -153,11 +213,13 @@ def main(argv=None):
                 print(" ", error)
         for failure in result["failures"]:
             print(failure)
-        if args.out:
-            args.out.parent.mkdir(exist_ok=True, parents=True)
+        if stream:
             summary = {"schema_version": "1.0", "results": results,
                        "all_passed": len(results) == len(workflows) and all(r["passed"] for r in results)}
-            args.out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+            stream.seek(0)
+            stream.write(json.dumps(summary, indent=2) + "\n")
+            stream.truncate()
+            stream.flush()
     return 0 if all(result["passed"] for result in results) else 2
 
 

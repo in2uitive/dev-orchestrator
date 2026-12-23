@@ -1,6 +1,6 @@
 ---
 name: tdd-slice
-description: Implement a single bounded vertical slice from spec.json test-first (Red -> Green -> Refactor -> De-Slop) while enforcing deterministic file-boundary, diff-size, test anti-gaming, and complexity guardrails via slice_guard.py with a shared limit of three failures per slice.
+description: Implement a single bounded vertical slice from spec.json test-first. Refactor and simplify, then enforce path, size, test integrity and complexity checks with slice_guard.py under the shared three-failure limit.
 ---
 
 # TDD Slice Builder (Build + Deterministic Guardrails)
@@ -9,6 +9,8 @@ description: Implement a single bounded vertical slice from spec.json test-first
 Build **one** atomic vertical slice (`SLICE-N`) with minimal complexity, zero drive-by refactors, and genuine test-first verification—never spiraling into an unbounded retry loop.
 
 Before editing a feature, require a successful `spec_gate.py --spec <feature-dir>/spec.json --check-approval <feature-dir>/state.json` for the current revision. If approval is missing or stale, return to `spec-to-ac` steps 4–5 without reinitializing state.
+
+Use repository conventions for reversible choices within scope. For progress, report a concrete change in behavior and the next step in one line. Save routine test output for the brief. If blocked, lead with the failure, its impact and the recommended next action.
 
 ## Hard Rules (Non-Negotiable)
 1. **Stay strictly inside `slice.allowed_paths`:** All edits, including tests, must match an approved file or directory prefix. If a needed path is missing, revise the spec and repeat `spec-to-ac` steps 4–5 before editing.

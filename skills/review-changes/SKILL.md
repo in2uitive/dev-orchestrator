@@ -53,7 +53,7 @@ Request exactly one result per recommended skill. Use an empty `findings` list f
 - **Fast mode (default for `working`/`staged`/`unstaged` unless `--deep`):** Spawn **1** fresh read-only fast-tier subagent (e.g., Sonnet / mini). Have it read `full_input_path` and `$PLUGIN_ROOT/skills/<lens>/SKILL.md` for every lens in `recommended_skills`, then return a JSON array `[ReviewOutput, ...]`.
 - **Deep isolated mode (default for `branch`/`pr`/`teammate` or `--deep`):** Spawn 1 fresh read-only subagent per `skill` in parallel using **only** `skill_slices[skill].path` and `$PLUGIN_ROOT/skills/<skill>/SKILL.md` (fast-tier for `readability-review` and `spec-alignment-review`).
 
-### Step 3: Layer 3 Synthesis & Report (1 Tool Call)
+### Step 3. Synthesis and report
 Save the JSON array of results to the exact `findings_path` from Step 1. Use the matching `manifest_path` from that same run. Never reuse another run’s paths or glob for findings.
 
 ```bash
@@ -63,4 +63,6 @@ python3 "$PLUGIN_ROOT/skills/review-changes/scripts/synthesize.py" \
   --format markdown
 ```
 
-Return the full Markdown from synthesis verbatim, including the check status, counts, finding IDs and citations. Append a one-line summary of `skipped_files`. Exit `4` means incomplete review, even if blockers also surfaced. Stop approval, report missing, duplicate, unexpected or invalid responses, and obtain corrected results before rerunning synthesis. Never invent a pass. Exit `2` means a complete review with blockers. Only exit `0` means a complete review without blockers. Never invent a blended score or chase infinite nit loops.
+Return the full Markdown verbatim and append a one-line `skipped_files` summary. For a parent workflow requesting JSON, save that report instead. Keep skipped checks and inapplicable reviews distinct from passes.
+
+On exit `4` the review is incomplete, even with zero blockers. Hold approval, obtain corrected results and rerun synthesis. Exit `2` means blockers. Exit `0` means no surfaced blockers in the completed review. Neither grants approval. Never invent passes or scores, or chase nits indefinitely.

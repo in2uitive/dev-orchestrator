@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -78,8 +78,77 @@ class TestReviewerAnswers(unittest.TestCase):
                 live.final_answer(agent, raw)
 
 
+class TestLifecycleOutput(unittest.TestCase):
+    def assert_rejected_before_review(self, output, *options):
+        with patch.object(live, "run_workflow") as run, redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as exit_status:
+                live.main(["--agent", "codex", "--out", str(output), *options])
+        run.assert_not_called()
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("--out", err.getvalue())
+
+    def test_report_cannot_claim_a_planned_brief_or_workflow_directory(self):
+        for workflow, path in (
+            ("feature", "pages/feature/spec-brief.html"),
+            ("feature", "pages/feature/commit-brief-SLICE-2.html"),
+            ("bug", "pages/bug/commit-brief-SLICE-1.html"),
+            ("bug", "pages/BUG/commit-brief-slice-1.HTML"),
+            ("all", "alias/pages/feature/../bug/commit-brief-SLICE-1.html"),
+            ("all", "pages"),
+            ("all", "pages/feature"),
+            ("all", "pages/feature/spec-brief.html/report.json"),
+        ):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "alias").symlink_to(root, target_is_directory=True)
+                self.assert_rejected_before_review(root / path, "--workflow", workflow,
+                                                   "--brief-dir", str(root / "pages"))
+                self.assertFalse((root / path).exists())
+
+    def test_report_never_overwrites_an_existing_file_or_follows_a_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "previous.html"
+            page.write_text("snapshot")
+            alias = Path(tmp) / "report.json"
+            alias.symlink_to(page)
+            self.assert_rejected_before_review(page)
+            self.assert_rejected_before_review(alias)
+            self.assertEqual(page.read_text(), "snapshot")
+            dangling = Path(tmp) / "dangling.json"
+            dangling.symlink_to(Path(tmp) / "missing")
+            self.assert_rejected_before_review(dangling)
+            self.assertFalse(dangling.exists())
+
+    def test_partial_and_final_reports_use_the_same_exclusively_created_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pages = Path(tmp) / "pages"
+            output = pages / "feature" / "report.json"
+            moved = pages / "original.json"
+
+            def run(workflow, *args):
+                self.assertTrue(output.is_file())
+                self.assertFalse((output.parent / "spec-brief.html").exists())
+                if workflow == "bug":
+                    partial = json.loads(output.read_text())
+                    self.assertFalse(partial["all_passed"])
+                    self.assertEqual([r["workflow"] for r in partial["results"]], ["feature"])
+                    output.rename(moved)
+                    output.write_text("other writer")
+                return {"workflow": workflow, "passed": True, "seconds": 0,
+                        "briefs": [], "reviews": [], "failures": []}
+
+            with patch.object(live, "run_workflow", run), redirect_stdout(io.StringIO()):
+                alias = output.parent / "spec-brief.html" / ".." / output.name
+                self.assertEqual(live.main(["--agent", "codex", "--brief-dir", str(pages),
+                                            "--out", str(alias)]), 0)
+            self.assertEqual(output.read_text(), "other writer")
+            summary = json.loads(moved.read_text())
+            self.assertTrue(summary["all_passed"])
+            self.assertEqual([r["workflow"] for r in summary["results"]], ["feature", "bug"])
+
+
 class TestLiveLifecycle(unittest.TestCase):
-    def invoke(self, agent, workflow, respond, expected):
+    def invoke(self, agent, workflow, respond, expected, *options):
         # Keep the gates, Git commands, and report parsing real in both workflows.
         provider = SimpleNamespace(**vars(subprocess))
         provider.run = Mock(side_effect=respond)
@@ -87,11 +156,15 @@ class TestLiveLifecycle(unittest.TestCase):
             output = Path(tmp) / "results" / "report.json"
             with redirect_stdout(io.StringIO()) as log:
                 code = live.main(["--agent", agent, "--workflow", workflow, "--out", str(output),
-                                  "--model", "offline-fixture", "--timeout", "17"])
+                                  "--model", "offline-fixture", "--timeout", "17", *options])
             self.assertEqual(code, expected, log.getvalue())
             summary = json.loads(output.read_text())
             self.assertEqual(summary["all_passed"], expected == 0)
             results = summary["results"]
+            for result in results:
+                for brief in result["briefs"]:
+                    self.assertIn(brief["gate"], brief["markdown"])
+                    self.assertIn(brief["markdown"], log.getvalue())
         self.assertEqual(provider.run.call_count, sum(item["calls"] for item in results))
         for call in provider.run.call_args_list:
             self.assertEqual(call.args[0][0], agent)
@@ -121,12 +194,44 @@ class TestLiveLifecycle(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, raw, "")
         return respond
 
-    def test_all_requires_two_feature_reviews_and_one_bug_review(self):
-        results = self.invoke("codex", "all", self.reviewer("clean"), 0)
+    def test_default_is_inline_markdown_for_both_gates_without_brief_files(self):
+        results = self.invoke("claude", "all", self.reviewer("clean"), 0)
+        briefs = [brief for result in results for brief in result["briefs"]]
+        self.assertEqual([b["slice"] for b in briefs], [None, "SLICE-1", "SLICE-2", "SLICE-1"])
+        for brief in briefs:
+            self.assertEqual(brief["formats"], ["markdown"])
+            self.assertIsNone(brief["file"])
+        for result in results:
+            render_calls = [step for step in result["gates"] if step.get("format") == "markdown"]
+            self.assertEqual(len(render_calls), len(result["briefs"]))
+            self.assertFalse(any(step["html"] for step in render_calls))
+
+    def test_explicit_export_adds_html_to_the_inline_briefs(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        pages = Path(tmp.name) / "pages"
+        results = self.invoke("codex", "all", self.reviewer("clean"), 0, "--brief-dir", str(pages))
         self.assertEqual(len(results), 2)
         self.assertEqual({r["workflow"]: r["calls"] for r in results}, {"feature": 2, "bug": 1})
         for result in results:
             self.assertTrue(result["passed"])
+            workflow = result["workflow"]
+            expected = (["spec-brief.html"] if workflow == "feature" else []) + [
+                f"commit-brief-SLICE-{i + 1}.html" for i in range(result["calls"])
+            ]
+            self.assertEqual([page["file"] for page in result["briefs"]], expected)
+            for page in result["briefs"]:
+                self.assertEqual(page["formats"], ["markdown", "html"])
+                saved = (pages / workflow / page["file"]).read_bytes()
+                self.assertEqual(len(saved), page["bytes"])
+                self.assertIn(page["gate"], saved.decode())
+                self.assertIn(page["revision"][:12], saved.decode())
+                if page["slice"]:
+                    review = next(r for r in result["reviews"] if r["slice"] == page["slice"])
+                    self.assertEqual(page["revision"], review["report"]["snapshot"])
+                    self.assertIn("Gate #2", page["gate"])
+                else:
+                    self.assertIn("Gate #1", page["gate"])
             gates = result["gates"]
             self.assertEqual(sum(g.get("action") == "--check-index" for g in gates), result["calls"])
             self.assertEqual(sum("commit_sha" in g for g in gates), result["calls"])
@@ -137,11 +242,20 @@ class TestLiveLifecycle(unittest.TestCase):
             for review in result["reviews"]:
                 self.assertCountEqual(review["report"]["skills_run"], review["recommended"])
 
+    def test_missing_approval_brief_cannot_pass_with_all_reviews(self):
+        with patch.object(live.TestBugLifecycle, "check_brief", return_value=None):
+            result, = self.invoke("claude", "bug", self.reviewer("clean"), 2)
+        self.assertEqual(result["calls"], 1)
+        self.assertIn("approval briefs", " ".join(result["failures"]))
+
     def test_partial_or_blocking_review_stops_before_next_slice_and_retains_diagnostics(self):
         for mode in ("partial", "blocking"):
             with self.subTest(mode=mode):
                 result, = self.invoke("claude", "feature", self.reviewer(mode), 2)
                 self.assertFalse(result["passed"])
+                brief, = result["briefs"]
+                self.assertIsNone(brief["file"])
+                self.assertEqual(brief["gate"], "Gate #1 · Spec approval")
                 self.assertEqual(result["calls"], 1)
                 self.assertEqual(result["gates"][-1], {"script": "synthesize.py",
                                                       "exit_code": 4 if mode == "partial" else 2})

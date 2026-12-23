@@ -63,14 +63,15 @@ class TestBugLifecycle(LifecycleTest):
         self.synthesize(run, review)
         self.assertEqual(next_step(), "brief")
         brief_args = (BUILD_SCRIPTS / "audit_brief.py", *active, "--slice-guard", guard,
-                    "--verification", verification, "--review", review, "--format", "json")
-        brief = cli(*brief_args)
-        self.assertEqual(brief["gates"]["ac_passed"], 2)
+                      "--verification", verification, "--review", review)
+        message = "Handle division by zero"
+        self.commit_brief(brief_args, verified, "SLICE-1", message)
 
         _git(repo, "add", "src/calc.py", "tests/test_repro.py")
         self.assertEqual(next_step(), "brief")
-        cli(*brief_args, "--check-index")
-        _git(repo, "commit", "-m", "Handle division by zero")
+        brief = cli(*brief_args, "--check-index", "--format", "json")
+        self.assertEqual(brief["gates"]["ac_passed"], 2)
+        _git(repo, "commit", "-m", message)
         release = BUILD_SCRIPTS / "release_gate.py"
         cli(release, "--state", state, "--mark-committed", "SLICE-1", "--commit-sha", _git(repo, "rev-parse", "HEAD"))
         self.assertTrue(cli(release, "--state", state, "--spec", spec)["ready"])
