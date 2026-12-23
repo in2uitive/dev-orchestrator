@@ -3,19 +3,38 @@
 [![CI](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/in2uitive/dev-orchestrator/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A plugin for **Claude Code** and **Codex** that helps you decide whether an agent’s changes are ready to commit.
+**Spend less time supervising your coding agent.**
+
+dev-orchestrator is a plugin for **Claude Code** and **Codex**. You approve the feature plan before coding starts. For each change, the agent shows what passed, what an independent reviewer found and what could still go wrong. It asks for your approval before staging and committing.
+
+[See both approval gates](#what-you-decide) · [Quick start](#quick-start) · [Workflow diagram](#how-it-works) · [Reference](#reference)
 
 ## Why use dev-orchestrator?
 
-**Use it when a change is easy to describe and hard to verify.** In our checkout test, all four requests succeeded both before and after the fix. The difference only showed up when we counted charge records. They dropped from four to one.
+You can ask either agent to plan, test and review a change in one prompt. The plugin checks that the results still apply to the code you’re about to commit, so you can make that decision without piecing together a long chat.
 
-You agree on what to measure before the agent builds a feature. Testing and independent review are built in, so you don’t have to ask for them in every prompt. Before you commit, you see the results, review findings and remaining risks in one short message.
+| A direct prompt in Claude Code or Codex | What dev-orchestrator adds |
+|---|---|
+| “Follow the plan I approved.” | Records the exact plan you approved and asks again if it changes. |
+| “Keep the change in scope.” | Checks edited files against the paths in your plan. |
+| “Make sure it works.” | Checks each acceptance criterion against a test result, runtime observation or manual confirmation. |
+| “Get a second opinion.” | Blocks commit approval if a required review is missing, even when completed reviews found no issues. |
+| “Commit only what I reviewed.” | Compares the staged files and their contents with the reviewed version. |
+| “Pick up where we left off.” | Checks the plan revision, branch and latest commit against saved progress before resuming. |
 
-The workflow stops if the review is incomplete or the staged changes differ from what you approved.
+### What if the code changes after review?
 
-Already have a diff and just want a second opinion? Run `review-changes` on its own.
+You approve a checkout fix after a test shows that four simultaneous requests with the same retry key create **one charge record**. Then someone edits `src/ledger.py` and moves the duplicate check outside the lock. Two requests could now record the same charge.
 
-[See both approval gates](#what-you-decide) · [Quick start](#quick-start) · [Workflow diagram](#how-it-works) · [Reference](#reference)
+**The workflow stops before committing.** The final check detects that the code changed after review. The agent must recheck the scope, verify the behavior and get a fresh review before asking you to approve the revised code.
+
+### When is it worth using?
+
+- **A feature with costly edge cases** · Use `build-feature` to agree on the behavior and how to test it.
+- **A recurring bug** · Use `fix-bug` to reproduce the failure and verify the fix.
+- **An existing diff** · After [installation](#quick-start), run `review-changes` on its own. You can skip project setup.
+
+For a typo or another change you can verify at a glance, a direct prompt is usually enough.
 
 ## What you decide
 
@@ -83,6 +102,8 @@ python3 scripts/install.py --check --all
 ```
 
 For just one agent, replace `--all` in both commands with `--claude` or `--codex`.
+
+**For a standalone review**, [skip to step 3](#3-choose-a-workflow). If no project checks are configured, the review marks them as skipped.
 
 ### 2. Set up your project
 
