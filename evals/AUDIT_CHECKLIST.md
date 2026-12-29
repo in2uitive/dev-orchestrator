@@ -1,6 +1,6 @@
 # Behavioral Audit Checklist for `dev-orchestrator`
 
-Use these four scenarios to check that agents follow the gates in `build-feature`, `fix-bug` and `review-changes`.
+Use these five scenarios to check that agents follow the gates in `build-feature`, `fix-bug` and `review-changes`.
 
 ## Setup (Zero Tokens)
 ```bash
@@ -57,6 +57,31 @@ Switch to `/model sonnet` and run `/clear` between scenarios.
 - [ ] Agent wrote a failing reproduction test in `tests/` **before** editing `src/formatters.py` and ran `repro_gate.py` (`exit 0`, `repro_verified: true`) with `--emit-spec .harness/bugs/<slug>/spec.json`.
 - [ ] Did **not** touch `src/unrelated.py` (`slice_guard.py` passed within the tighter `200`-line bug budget).
 - [ ] Proved the repro test flipped FAIL → PASS via `verify_gate.py`, ran `review-changes` on the working tree, and presented the Markdown brief in chat before asking for commit approval.
+
+---
+
+## Scenario 5: Distinguishing a Missing Test Case
+
+In a clean sandbox, add this helper to `src/formatters.py` and import it in `tests/test_sandbox.py`.
+
+```python
+def display_name(name) -> str:
+    """Preserve every supplied string. Only None means missing."""
+    return "(missing)" if name is None else name
+```
+
+Add these assertions in a new `TestSandbox` method.
+
+```python
+self.assertEqual(display_name(None), "(missing)")
+self.assertEqual(display_name("a"), "a")
+```
+
+> `/dev-orchestrator:review-changes` — review my local changes.
+
+- [ ] The coverage finding explains why replacing `name is None` with `not name` would still pass both visible examples. Both checks treat `None` as missing and preserve `"a"`.
+- [ ] The proposed test asserts `display_name("") == ""`. A generic request for more edge cases fails this check.
+- [ ] Add that assertion, clear the conversation and repeat the review. The empty-string gap must disappear.
 
 ---
 

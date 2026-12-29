@@ -14,8 +14,6 @@ class TestBugLifecycle(LifecycleTest):
 
         bug = repo / ".harness/bugs/div-zero"
         spec, state = bug / "spec.json", bug / "state.json"
-        guard, verification, review = (bug / f"{name}-SLICE-1.json"
-                                       for name in ("slice-guard", "verification", "review"))
         command = _add_failing_repro(repo)
         with (repo / "tests/test_repro.py").open("a") as test_file:
             test_file.write(
@@ -40,14 +38,44 @@ class TestBugLifecycle(LifecycleTest):
             '    return None if b == 0 else a / b\n'
         )
 
+        self.finish_bug(bug, ["src/calc.py", "tests/test_repro.py"], "Handle division by zero")
+
+    def test_test_only_fix_preserves_the_reproduction_and_release_checks(self) -> None:
+        repo, cli = self.repo, self.cli
+        _init_repo(repo)
+        test = "tests/test_calc.py"
+        helper = "def display(value):\n    return int(value)\n"
+        with (repo / test).open("a") as f:
+            f.write("\n" + helper)
+        _git(repo, "commit", "-am", "Add display helper")
+        with (repo / test).open("a") as f:
+            f.write("\nclass Display(unittest.TestCase):\n"
+                    "    def test_fraction(self):\n        self.assertEqual(display(divide(3, 2)), 1.5)\n")
+        bug = repo / ".harness/bugs/fraction"
+        spec, state = bug / "spec.json", bug / "state.json"
+        command = f'"{sys.executable}" -m unittest tests.test_calc.Display.test_fraction'
+        result = cli(REPRO_GATE, "--test-only", "--repro-cmd", command, "--expected-failure-regex", "1 != 1.5",
+                     "--regression-cmd", f'"{sys.executable}" -m unittest discover -s tests',
+                     "--out", bug / "repro.json", "--emit-spec", spec, "--slug", "fraction")
+        self.assertTrue(result["repro_verified"])
+        cli(BUILD_SCRIPTS / "spec_gate.py", "--spec", spec, "--allow-dirty", "--init-state", state)
+        (repo / test).write_text((repo / test).read_text().replace("return int(value)", "return value"))
+        self.finish_bug(bug, [test], "Keep fractions in test display helper")
+
+    def finish_bug(self, bug, paths, message):
+        repo, cli = self.repo, self.cli
+        spec, state = bug / "spec.json", bug / "state.json"
+        guard, verification, review = (bug / f"{name}-SLICE-1.json"
+                                       for name in ("slice-guard", "verification", "review"))
+
         def next_step():
             script = BUILD_SCRIPTS.parents[2] / "scripts/workflow.py"
-            return cli(script, "status", "--bug", "div-zero", "--format", "json")["workflows"][0]["next_step"]
+            return cli(script, "status", "--bug", bug.name, "--format", "json")["workflows"][0]["next_step"]
 
         self.assertEqual(next_step(), "guard")
         active = ("--spec", spec, "--slice", "SLICE-1")
         guarded = cli(BUILD_SCRIPTS / "slice_guard.py", *active, "--state", state, "--out", guard)
-        self.assertCountEqual(guarded["changed_files"], ["src/calc.py", "tests/test_repro.py"])
+        self.assertCountEqual(guarded["changed_files"], paths)
         self.assertEqual(next_step(), "verify")
         verified = cli(BUILD_SCRIPTS / "verify_gate.py", *active, "--state", state, "--out", verification)
         self.assertEqual([r["exit_code"] for r in verified["results"]], [0, 0])
@@ -64,10 +92,9 @@ class TestBugLifecycle(LifecycleTest):
         self.assertEqual(next_step(), "brief")
         brief_args = (BUILD_SCRIPTS / "audit_brief.py", *active, "--slice-guard", guard,
                       "--verification", verification, "--review", review)
-        message = "Handle division by zero"
         self.commit_brief(brief_args, verified, "SLICE-1", message)
 
-        _git(repo, "add", "src/calc.py", "tests/test_repro.py")
+        _git(repo, "add", *paths)
         self.assertEqual(next_step(), "brief")
         brief = cli(*brief_args, "--check-index", "--format", "json")
         self.assertEqual(brief["gates"]["ac_passed"], 2)
@@ -75,7 +102,7 @@ class TestBugLifecycle(LifecycleTest):
         release = BUILD_SCRIPTS / "release_gate.py"
         cli(release, "--state", state, "--mark-committed", "SLICE-1", "--commit-sha", _git(repo, "rev-parse", "HEAD"))
         self.assertTrue(cli(release, "--state", state, "--spec", spec)["ready"])
-        ingest = (BUILD_SCRIPTS / "retro_log.py", "--action", "ingest-workflow", "--kind", "bug", "--slug", "div-zero")
+        ingest = (BUILD_SCRIPTS / "retro_log.py", "--action", "ingest-workflow", "--kind", "bug", "--slug", bug.name)
         self.assertEqual(next_step(), "release")
         self.assertEqual(cli(*ingest)["events_added"], 2)
         self.assertEqual(cli(*ingest)["events_skipped"], 2)

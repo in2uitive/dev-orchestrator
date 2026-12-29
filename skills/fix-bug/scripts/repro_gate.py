@@ -220,7 +220,9 @@ def _build_bug_acs(slug: str, tier: str, repro_cmd: str, regression_cmd: str) ->
     return acs
 
 
-def _validate_spec_inputs(slug: str, allowed_paths: list[str], max_diff_lines: int, max_files: int) -> list[str]:
+def _validate_spec_inputs(
+    slug: str, allowed_paths: list[str], max_diff_lines: int, max_files: int, *, repo: Path, test_only: bool,
+) -> list[str]:
     if not slug or not SLUG_RE.match(slug):
         raise ValueError("invalid --slug: must match ^[a-z0-9][a-z0-9-]*$")
     if not all(shared_diff.is_repo_relative_path(p) for p in allowed_paths):
@@ -229,8 +231,15 @@ def _validate_spec_inputs(slug: str, allowed_paths: list[str], max_diff_lines: i
     clean_paths = list(dict.fromkeys(
         Path(p).as_posix() + ("/" if p.endswith("/") else "") for p in allowed_paths
     ))
-    if all(shared_diff.is_test_scope(p) for p in clean_paths):
-        raise ValueError("--emit-spec requires at least one non-test --allowed-path for the fix")
+    if test_only:
+        # Directory prefixes and symlink aliases could extend a fix beyond the named tests.
+        for path in clean_paths:
+            target = repo / path
+            if (path.endswith("/") or not shared_diff.is_test_file(path)
+                    or not target.is_file() or target.resolve() != target):
+                raise ValueError(f"--test-only requires individual test files for --allowed-path: {path}")
+    elif all(shared_diff.is_test_scope(p) for p in clean_paths):
+        raise ValueError("--emit-spec requires a non-test --allowed-path unless using --test-only")
     if not (20 <= max_diff_lines <= 1000):
         raise ValueError("--max-diff-lines must be between 20 and 1000")
     if not (1 <= max_files <= 25):
@@ -241,10 +250,11 @@ def _validate_spec_inputs(slug: str, allowed_paths: list[str], max_diff_lines: i
 def build_bug_spec(
     *, slug: str, allowed_paths: list[str], title: str | None = None, problem: str | None = None,
     repro_cmd: str | None = None, regression_cmd: str | None = None,
-    max_diff_lines: int = 200, max_files: int = 6,
+    max_diff_lines: int = 200, max_files: int = 6, test_only: bool = False, repo: Path = Path("."),
 ) -> dict[str, Any]:
     """Build a spec_gate-valid single-slice spec.json for downstream fix-bug gates."""
-    clean_paths = _validate_spec_inputs(slug, allowed_paths, max_diff_lines, max_files)
+    clean_paths = _validate_spec_inputs(slug, allowed_paths, max_diff_lines, max_files,
+                                        repo=repo.resolve(), test_only=test_only)
     clean_repro, clean_reg = (repro_cmd or "").strip(), (regression_cmd or "").strip()
     tier = "standard" if (detect_risk_surfaces(clean_paths) or max_diff_lines > SMALL_TIER_MAX_DIFF_LINES) else "small"
     acs = _build_bug_acs(slug, tier, clean_repro, clean_reg)
@@ -295,6 +305,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--title", help="Optional bug title used with --emit-spec")
     parser.add_argument("--problem", help="Optional root-cause/symptom summary used with --emit-spec")
     parser.add_argument("--allowed-path", action="append", default=[], help="Allowed fix path (repeatable)")
+    parser.add_argument("--test-only", action="store_true",
+                        help="Limit the emitted spec to named tests and helpers. Requires --repro-cmd and --regression-cmd.")
     parser.add_argument(
         "--repro-test", action="append", default=[],
         help="Changed test path relative to --repo for an opaque command (repeatable)",
@@ -308,6 +320,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.test_only and (
+            not args.emit_spec or args.runtime_repro
+            or not (args.repro_cmd or "").strip() or not (args.regression_cmd or "").strip()
+        ):
+            raise ValueError("--test-only requires --emit-spec, --repro-cmd and --regression-cmd without --runtime-repro")
         runtime_repro, missing_rt = _load_runtime_repro(args.runtime_repro)
         repo = Path(args.repo).resolve()
         report = evaluate_repro(
@@ -317,10 +334,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.emit_spec and report["repro_verified"]:
             tests = _repro_tests(repo, report, args.repro_test)
+            if args.test_only and not tests:
+                raise ValueError("--test-only requires a changed test named in --repro-cmd or by --repro-test")
             spec = build_bug_spec(
                 slug=args.slug or "", allowed_paths=args.allowed_path + tests, title=args.title,
                 problem=args.problem, repro_cmd=args.repro_cmd, regression_cmd=args.regression_cmd,
-                max_diff_lines=args.max_diff_lines, max_files=args.max_files,
+                max_diff_lines=args.max_diff_lines, max_files=args.max_files, test_only=args.test_only, repo=repo,
             )
             _write_json(args.emit_spec, spec)
             report["emitted_spec_path"] = args.emit_spec

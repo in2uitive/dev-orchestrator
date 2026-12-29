@@ -137,3 +137,46 @@ class TestSlicePaths(unittest.TestCase):
             with self.subTest(path=path):
                 proc = self.emit(command, "--allowed-path", path, expected=1)
                 self.assertIn("--allowed-path", proc.stderr)
+
+    def test_test_only_selects_named_test_and_helper_but_rejects_scope_leaks(self) -> None:
+        test, helper = "src/Account.test.tsx", "src/test/appState.ts"
+        (self.repo / helper).parent.mkdir()
+        (self.repo / helper).write_text("export const listeners = [];\n")
+        _git(self.repo, "add", helper)
+        _git(self.repo, "commit", "-m", "Add test helper")
+        (self.repo / test).write_text("expect(removed).not.toHaveBeenCalled();\n")
+        # Model an opaque runner that reports the failure without naming a test in argv.
+        command = shlex.join([sys.executable, "-c", "raise AssertionError('removed listener')"])
+        flags = ("--test-only", "--regression-cmd", "npm test", "--allowed-path", helper)
+        self.assertIn("--repro-test", self.emit(command, *flags, expected=1).stderr)
+        self.emit(command, *flags, "--repro-test", test, "--expected-failure-regex", "removed listener")
+        self.assertEqual(json.loads(self.spec.read_text())["slices"][0]["allowed_paths"], [helper, test])
+        self.guard(expected=0)
+        (self.repo / "src/calc.py").write_text("def divide(a, b): return 0\n")
+        self.assertEqual(self.guard()["hard_violations"][0]["file"], "src/calc.py")
+        self.spec.unlink()
+        blocked = self.emit(command, *flags, "--repro-test", test, expected=2)
+        self.assertFalse(json.loads(blocked.stdout)["repro_verified"])
+
+    def test_test_only_disallows_production_directories_and_symlinks(self) -> None:
+        command = _add_failing_repro(self.repo)
+        (self.repo / "tests/data").mkdir()
+        (self.repo / "tests/alias.py").symlink_to("../src/calc.py")
+        (self.repo / "tests/alias").symlink_to("../src", target_is_directory=True)
+        for path in ("src/calc.py", "tests", "tests/data", "tests/", "../test.py",
+                     "tests/alias.py", "tests/alias/calc.py"):
+            with self.subTest(path=path):
+                proc = self.emit(command, "--test-only", "--regression-cmd", command,
+                                 "--allowed-path", path, expected=1)
+                self.assertIn("--allowed-path", proc.stderr)
+
+    def test_test_only_requires_regression_and_a_failing_reproduction(self) -> None:
+        command = _add_failing_repro(self.repo)
+        self.assertIn("--regression-cmd", self.emit(command, "--test-only", expected=1).stderr)
+        runtime = self.emit(command, "--test-only", "--regression-cmd", command,
+                            "--runtime-repro", "proof.json", expected=1)
+        self.assertIn("--runtime-repro", runtime.stderr)
+        passing = shlex.join([sys.executable, "-c", "pass"])
+        result = self.emit(passing, "--test-only", "--repro-test", "tests/test_repro.py",
+                           "--regression-cmd", command, expected=2)
+        self.assertFalse(json.loads(result.stdout)["repro_verified"])

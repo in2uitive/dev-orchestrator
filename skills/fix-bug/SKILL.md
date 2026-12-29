@@ -5,7 +5,7 @@ description: Fix or resume a bug with a baseline reproduction, a minimal change,
 
 # Fix a bug
 
-Use the target repository root. Run the gates as black-box CLIs. Substitute the bug slug throughout.
+Run gates as black-box CLIs from the target repo root. Substitute the bug slug.
 
 ```bash
 PLUGIN_ROOT="${DEV_ORCHESTRATOR_ROOT:-${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/dev-orchestrator}}"
@@ -18,11 +18,13 @@ For a status request or resume, check saved progress first.
 python3 "$PLUGIN_ROOT/scripts/workflow.py" status --repo . --bug "<slug>"
 ```
 
-Report the blocker or current step and next action in one line. Stop for status-only requests. Resolve `inspect` errors and follow `verify-ac` for `replan`. On resume require a verified reproduction for the saved baseline. Never reinitialize existing state. Require each gate to pass.
+Report the blocker or step and next action in one line. Stop for status-only requests. Resolve `inspect` errors. Follow `verify-ac` for `replan`. Resume only with verified reproduction on the saved baseline. Never reinitialize state. Require every gate to pass.
 
 ## 1. Reproduce on baseline
 
-Trace the symptom read-only. **Never edit production files until `repro_gate.py` exits `0` with `repro_verified: true` on baseline.** Write one minimal failing test. Name it via a direct path, pytest selector or dotted module in the command. For opaque commands add `--repro-test <changed-test-file>` for each relevant test. Use `--allowed-path` for the root-cause source files only.
+Trace read-only. **Before fixing anything, require baseline `repro_gate.py` exit `0` and `repro_verified: true`.** Write only a minimal failing test first. Name it by path, pytest selector or dotted module. For opaque commands add `--repro-test <changed-test-file>` per test. Limit `--allowed-path` to root-cause files.
+
+For a bug in a test or its helper, add `--test-only`. Keep both commands. The changed reproduction is included automatically. List only additional existing test files via `--allowed-path`. Preserve the failing assertion when fixing the test.
 
 ```bash
 python3 "$PLUGIN_ROOT/skills/fix-bug/scripts/repro_gate.py" \
@@ -33,7 +35,7 @@ python3 "$PLUGIN_ROOT/skills/fix-bug/scripts/repro_gate.py" \
   --regression-cmd "<full-test-suite-command>" --max-diff-lines 200
 ```
 
-When a unit test is impossible, replace the command and regex with `--runtime-repro "$DIR/runtime-repro.json"` containing concrete `proof` of at least 15 characters and ISO `recorded_at`. On exit `2`, correct the reproduction or resolve premature edits without discarding user work.
+For production bugs without a possible unit test, replace the command and regex with `--runtime-repro "$DIR/runtime-repro.json"` containing concrete `proof` (15+ characters) and ISO `recorded_at`. On exit `2`, correct the repro or premature edits. Preserve user work.
 
 After a successful lock, initialize once with the failing test in place.
 

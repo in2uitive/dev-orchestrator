@@ -43,9 +43,11 @@ python3 "$PLUGIN_ROOT/skills/review-changes/scripts/preflight.py" \
 - **Exit `0`:** Continue to Step 2.
 
 ### Step 2: Run Atomic Review Lenses (1 Tool Call)
-Read `diff_scope.recommended_skills` from Step 1 `stdout`. If empty, report no reviewable changes and stop.
+Request one result per `diff_scope.recommended_skills` entry in Step 1 stdout. If empty, report no reviewable changes and stop.
 
-Request exactly one result per recommended skill. Use an empty `findings` list for `pass` or `not_applicable`. For `not_applicable`, include a nonempty `summary` explaining why. Only `issues_found` may contain findings and requires at least one. Use each lens’s prefix and a unique ID per finding across the review. IDs allow 1–80 ASCII letters, digits, hyphens and underscores. Pass this example inline.
+Require nonempty `findings` for `issues_found`, `[]` for `pass` or `not_applicable`, and a `summary` explaining `not_applicable`. Use review-wide unique IDs with each lens’s prefix (1–80 ASCII letters, digits, hyphens or underscores).
+
+Tell reviewers each test coverage finding must name a concrete regression, explain why visible tests would still pass and give the smallest distinguishing input and observable expected result. Pass this example inline.
 ```json
 {"schema_version":"1.0","skill_name":"<skill>","status":"issues_found","findings":[{"id":"PREFIX-01","severity":"blocking|suggestion|nit","confidence":0.9,"file":"<changed_file>","line_range":[10,15],"symbol":"fn_or_null","title":"...","evidence":"...","recommended_action":"...","teammate_phrasing":"..."}]}
 ```
